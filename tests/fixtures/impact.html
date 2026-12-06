@@ -57,6 +57,7 @@ window.presentationCase=(name)=>{
    arena.draw(1/60,battle);
   }
  } else if(name==='clear')arena.seekBattle(battle);
+ else if(name==='advance')arena.draw(.08,battle);
  else if(name==='expire')arena.draw(.55,battle);
  const before=JSON.stringify(battle);arena.draw(0,battle);
  const bounds=arena.models.map(g=>{

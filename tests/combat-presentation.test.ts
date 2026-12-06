@@ -28,6 +28,18 @@ test('密集碰撞仍只使用固定mesh與有限buffer，定格一致且可完�
  assert.equal(fx.mesh.geometry,geometry);assert.equal(fx.mesh.material,material);
  fx.update(.8);assert.equal(fx.mesh.visible,false);fx.clear();assert.equal(fx.active,0);
 });
+
+test('重擊衝擊波跨越盤心，尖芒有立體高度，極端強度不放大到無限',()=>{
+ const heavy=impactWave(.12,14),medium=impactWave(.12,4);
+ assert.ok(heavy.radius>2.6&&heavy.opacity>.5);
+ assert.ok(impactWave(.3,14).radius>4.5&&heavy.radius>medium.radius*1.4);
+ const fx=new ContactVfx(),contact={time:0,x:0,z:0,strength:14,nx:1,nz:0,glance:0,color:'#278be8',otherColor:'#ff864a'};
+ fx.emit(contact);fx.update(.06);assert.equal(fx.mesh.geometry.drawRange.count,864);
+ const positions=fx.mesh.geometry.getAttribute('position');
+ assert.ok(Array.from({length:96},(_,i)=>positions.getY(768+i)).some(y=>y>.12));
+ const data=Array.from(positions.array);fx.clear();fx.emit({...contact,strength:1e200});fx.update(.06);
+ assert.deepEqual(Array.from(positions.array),data);
+});
 test('縱橫向交戰鏡位在保留HUD空間後仍包含兩顆模型完整外緣',()=>{
  for(const aspect of[.46,.75,1.5,2.4])for(const separation of[0,.86,4,8])for(const az of[0,.4,1.6]){
   const points=[{x:-separation/2,y:.32,z:0},{x:separation/2,y:.32,z:0}];

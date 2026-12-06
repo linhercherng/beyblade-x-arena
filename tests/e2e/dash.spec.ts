@@ -12,11 +12,13 @@ test('齒軌咬合亮點、釋放拖尾、暫停精確且不改動物理狀態',
   await page.screenshot({path:'artifacts/dash-latch-v0120.png'});
   await page.reload();await page.locator('#capture').click();await page.locator('#dash').click();
   const frozen=await metrics(page);expect(frozen.ribbons[0].visible).toBe(true);expect(frozen.ribbons[0].count).toBeGreaterThan(20);
+  const core=await page.evaluate(()=>(window as any).dashCoreMetrics()[0]);expect(core.visible&&core.white).toBe(true);expect(core.count).toBeGreaterThan(20);expect(core.count).toBeLessThanOrEqual(180);
   await page.screenshot({path:'artifacts/dash-ribbon-v0120.png'});await page.waitForTimeout(150);
   const still=await metrics(page);expect(still.time).toBe(frozen.time);expect(still.ribbons).toEqual(frozen.ribbons);expect(still.quaternion).toEqual(frozen.quaternion);
   expect(await page.evaluate(()=>(window as any).drawDoesNotMutate())).toBe(true);
   // Effect lifetime follows simulated time; software WebGL can render very few frames per wall-clock second.
   await page.evaluate(()=>(window as any).endDash());expect((await metrics(page)).ribbons[0].visible).toBe(false);
+  expect(await page.evaluate(()=>(window as any).dashCoreMetrics()[0].white)).toBe(false);
   expect((await metrics(page)).geometryStable).toBe(true);expect(errors).toEqual([]);
 });
 test('齒鳴與風切在最大配樂前景可辨，暫停及靜音會取消衝刺聲',async({page})=>{

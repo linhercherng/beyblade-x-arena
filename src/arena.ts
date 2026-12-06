@@ -542,6 +542,7 @@ export class Arena {
         profile.shake*=1.5;
         this.hitRing.position.set(e.x,stadiumSurface(Math.hypot(e.x,e.z))+.09,e.z);
       }
+      profile.shake=Math.min(.012,profile.shake*1.8);
       if (!this.reduced && profile.shake > this.shake * Math.exp(-this.shakeAge * 20)) {
         this.shake = profile.shake;
         this.shakeAge = 0;
@@ -552,15 +553,15 @@ export class Arena {
           ?? this.impactFlashes.reduce((a, b) => a.userData.life < b.userData.life ? a : b);
         flare.position.set(e.x, height, e.z);
         (flare.material as THREE.SpriteMaterial).color.set(lead?.color??(dashHit?"#d7faff":"#ffb044")).lerp(new THREE.Color("#ffffff"),.4);
-        flare.userData.life = flare.userData.totalLife = .065 + profile.tier * .025;
-        flare.userData.size = .3 + profile.gain * .55;
+        flare.userData.life = flare.userData.totalLife = .075 + profile.tier * .045;
+        flare.userData.size = .45 + profile.gain * 1.05;
       }
       const count = Math.min(360 - this.particles.length, this.reduced ? 8 : innerWidth < 700 ? 24 : 48, profile.sparks);
       for (let i = 0; i < count; i++) {
         const a = i * 2.39996 + e.time,glance=contact?1-contact.headOn:0,nx=contact?.nx??1,nz=contact?.nz??0;
         const accent=accents[i%2];
-        const life = this.reduced ? .08 : (.14 + profile.tier * .065 + (i % 4) * .028)*accent.decay;
-        const speed = this.reduced ? 0 : (.7 + profile.gain) * (1 + (i % 4) * .65)*accent.spread*1.2;
+        const life = this.reduced ? .08 : (.17 + profile.tier * .09 + (i % 4) * .035)*accent.decay;
+        const speed = this.reduced ? 0 : (.7 + profile.gain) * (1 + (i % 4) * .65)*accent.spread*(1.4+profile.tier*.45);
         this.particles.push({
           p: new THREE.Vector3(e.x, height, e.z),
           v: new THREE.Vector3(
@@ -586,7 +587,7 @@ export class Arena {
       if(!this.reduced) {
         const flare=this.impactFlashes.find(f=>f.userData.life<=0)??this.impactFlashes[0];
         (flare.material as THREE.SpriteMaterial).color.copy((this.traitRings[e.player].material as THREE.MeshBasicMaterial).color);
-        flare.position.set(x,.51,z);flare.userData.life=flare.userData.totalLife=.10;flare.userData.size=.65;
+        flare.position.set(x,.51,z);flare.userData.life=flare.userData.totalLife=.16;flare.userData.size=1.1;
       }
       const count=Math.min(360-this.particles.length,this.reduced?4:innerWidth<700?12:24);
       for(let i=0;i<count;i++){
@@ -657,8 +658,8 @@ export class Arena {
     const spinShock=this.reduced?0:Math.max(0,1-(this.time-this.spinContactAt)/.24)*this.spinContactPower;
     const shock=battle?.result?this.finishShock*(1-THREE.MathUtils.smoothstep(finishAge,0,.18)):Math.max(hit.shock,spinShock);
     this.hitRing.visible=!!battle&&shock>0;
-    this.hitRing.scale.setScalar(1+(1-shock)*3.8);
-    (this.hitRing.material as THREE.MeshBasicMaterial).opacity=shock*.65;
+    this.hitRing.scale.setScalar(1+(1-shock)*6.8);
+    (this.hitRing.material as THREE.MeshBasicMaterial).opacity=shock*.9;
     const poses = battle?.tops.map((t, i) =>
       interpolatePose(previous[i] ?? t, t, alpha),
     );
@@ -924,16 +925,18 @@ export class Arena {
           t.dashUntil > battle!.time ? 0.95 : 0.28;
         for(let layer=0;layer<2;layer++){
         const ribbon=layer?this.motionRibbons[i]:this.dashRibbons[i],rp=ribbon.geometry.getAttribute("position") as THREE.BufferAttribute,rc=ribbon.geometry.getAttribute("color") as THREE.BufferAttribute,tint=ribbon.userData.tint as THREE.Color;
-        const intensity=layer?Math.min(.65,Math.max(0,(speed-.3)/4))*Math.min(1,pose.rpm):dash.intensity;
-        ribbon.visible=!this.reduced&&!opening&&!battle!.result&&intensity>.01&&path.length>=6&&(!layer||dash.intensity<.1);
+        const core=!!layer&&dash.intensity>=.1;
+        const intensity=layer&&!core?Math.min(.8,Math.max(0,(speed-.3)/4))*Math.min(1,pose.rpm):dash.intensity;
+        ribbon.visible=!this.reduced&&!opening&&!battle!.result&&intensity>.01&&path.length>=6;
         let vertex=0;
         if(ribbon.visible)for(let segment=0;segment<path.length/3-1;segment++){
           const dx=path[(segment+1)*3]-path[segment*3],dz=path[(segment+1)*3+2]-path[segment*3+2],len=Math.max(.001,Math.hypot(dx,dz));
           for(let v=0;v<6;v++){
             const point=segment+RIBBON_POINT[v],sign=RIBBON_SIDE[v],fade=(point/(path.length/3-1))**2;
-            const width=(.018+fade*(layer?.10:.18)*fx.dash.width)*(layer?1:1+fx.dash.pulse*Math.sin(this.time*42-point*1.5))*intensity;
+            const width=(.018+fade*(core?.055:layer?.16:.34)*fx.dash.width)*(layer?1:1+fx.dash.pulse*Math.sin(this.time*42-point*1.5))*intensity;
             rp.setXYZ(vertex,path[point*3]-dz/len*width*sign,path[point*3+1],path[point*3+2]+dx/len*width*sign);
-            rc.setXYZW(vertex,tint.r,tint.g,tint.b,fade*intensity);vertex++;
+            const white=core?.8:0;
+            rc.setXYZW(vertex,tint.r+(1-tint.r)*white,tint.g+(1-tint.g)*white,tint.b+(1-tint.b)*white,fade*intensity);vertex++;
           }
         }
         ribbon.geometry.setDrawRange(0,vertex);rp.needsUpdate=rc.needsUpdate=true;

@@ -7,10 +7,10 @@ test('交戰雙色波與速度帶有固定預算，暫停定格、清理與物�
  const moving=await sample(page,'motion');
  expect(moving.unchanged).toBe(true);expect(moving.ribbons.every((r:any)=>r.visible&&r.count>0&&r.count<=180)).toBe(true);
  await page.locator('#capture').click();await page.locator('#heavy').click();
- const hit=await sample(page);expect(hit.waves).toBe(true);expect(hit.waveVertices).toBeGreaterThan(0);
+ const hit=await sample(page);expect(hit.waves).toBe(true);expect(hit.waveVertices).toBe(864);
  await page.waitForTimeout(150);const held=await sample(page);expect(held.time).toBe(hit.time);
  await page.locator('#rapid').click();const rapid=await sample(page);
- expect(rapid.contacts).toBeLessThanOrEqual(4);expect(rapid.waveVertices).toBeLessThanOrEqual(3072);
+ expect(rapid.contacts).toBeLessThanOrEqual(4);expect(rapid.waveVertices).toBeLessThanOrEqual(3456);
  expect(rapid.waveId).toBe(hit.waveId);expect(rapid.ribbons.map((r:any)=>r.id)).toEqual(hit.ribbons.map((r:any)=>r.id));
  expect(rapid.geometries).toBe(hit.geometries);
  expect((await sample(page,'expire')).waves).toBe(false);
