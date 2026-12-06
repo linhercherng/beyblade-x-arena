@@ -3231,7 +3231,7 @@ button[aria-pressed="true"] {border-color:var(--accent);color:var(--accent)}
 .arena-view .topbar {height:48px;padding:0 20px}
 .arena-view main {max-width:none;padding:14px 16px 10px}
 .arena-view .battle-topline {margin-bottom:12px;gap:12px}
-.arena-view .battle-stage {width:100%;left:0;height:clamp(540px,calc(100svh - 210px),1100px)}
+.arena-view .battle-stage {width:100%;left:0;height:clamp(580px,calc(100svh - 170px),1140px)}
 .arena-view[data-screen="launch"] .battle-stage {height:clamp(420px,calc(100svh - 390px),780px)}
 .arena-view .fighter {width:235px;padding:12px;top:14px}
 .arena-view #battle-controls {position:sticky;bottom:0;z-index:4;background:var(--bg);padding-bottom:env(safe-area-inset-bottom)}
@@ -3243,7 +3243,7 @@ button[aria-pressed="true"] {border-color:var(--accent);color:var(--accent)}
   .arena-view .battle-topline h1 {font-size:17px}
   .arena-view .battle-tools {justify-content:center;gap:6px}
   .arena-view .battle-tools button {padding:6px 10px;min-height:36px}
-  .arena-view .battle-stage {height:clamp(510px,calc(100svh - 230px),800px)}
+  .arena-view .battle-stage {height:clamp(540px,calc(100svh - 200px),830px)}
   .arena-view[data-screen="launch"] .battle-stage {height:410px}
   .arena-view .fighter {width:calc(50% - 18px);padding:8px;top:10px}
   .arena-view .fighter-0 {left:10px}.arena-view .fighter-1 {right:10px}

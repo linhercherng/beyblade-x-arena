@@ -7,6 +7,8 @@ import{beyEffects,effectMode,effectVertices,hitBey,collisionAccent,finishAccent,
 import { impactProfile, impactShake, contactFeedback, contactRecoil } from "./impact.ts";
 import { dashVisual, hasRail, railLatch } from "./dash.ts";
 import { DashHitPlayback, hitZoomFactor } from "./dash-hit.ts";
+import { ContactVfx } from './combat-vfx.ts';
+import { combatFrame, combatDistance, combatTurn } from './combat-camera.ts';
 import { exitPose, burstPose, finishPlayback, FINISH_COLORS } from "./finish.ts";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Bey } from "./catalog.ts";
@@ -156,6 +158,11 @@ export class Arena {
   trailTimes: number[][] = [[], []];
   dashStates: ({at:number;x:number;z:number;grip:boolean;releaseAt?:number}|null)[] = [null,null];
   dashRibbons: THREE.Mesh[] = [];
+  motionRibbons: THREE.Mesh[] = [];
+  contactVfx = new ContactVfx();
+  private combatAz = .4;
+  private combatOffset = 0;
+  private combatNormal = new THREE.Vector3();
   hitPlayback = new DashHitPlayback();
   hitRing = ring(.45,.018,"#b8f6ff");
   get playbackScale() { return this.hitPlayback.sample(this.time,this.reduced).scale; }
@@ -217,6 +224,7 @@ export class Arena {
     blue.position.set(4, 4, -3);
     this.scene.add(blue);
     this.scene.add(this.stadium);
+    this.scene.add(this.contactVfx.mesh);
     const hitMaterial=this.hitRing.material as THREE.MeshBasicMaterial;
     hitMaterial.transparent=true;hitMaterial.depthWrite=false;hitMaterial.toneMapped=false;
     this.hitRing.visible=false;this.hitRing.castShadow=this.hitRing.receiveShadow=false;
@@ -313,6 +321,9 @@ export class Arena {
       const ribbon=new THREE.Mesh(ribbonGeometry,new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:.85,depthWrite:false,side:THREE.DoubleSide,toneMapped:false}));
       ribbon.userData.tint=new THREE.Color(this.dashRibbons.length?"#ff743d":"#078bd6");ribbon.frustumCulled=false;ribbon.visible=false;
       this.scene.add(ribbon);this.dashRibbons.push(ribbon);
+      const motion=new THREE.Mesh(ribbonGeometry.clone(),ribbon.material.clone());
+      motion.userData.tint=ribbon.userData.tint;motion.frustumCulled=false;motion.visible=false;
+      this.scene.add(motion);this.motionRibbons.push(motion);
     }
     this.observer = new ResizeObserver(() => this.resize());
     this.renderer.domElement.addEventListener("pointerdown", (e) => {
@@ -373,6 +384,8 @@ export class Arena {
       innerWidth < 700 ? 1.35 : 1.75,
     );
     this.camera.aspect = w / h;
+    this.camera.setViewOffset(w,h,0,-h*this.combatOffset,w,h);
+    this.cameraSnap=true;
     this.camera.updateProjectionMatrix();
     this.renderer.setDrawingBufferSize(w, h, ratio);
     this.renderer.domElement.style.width = w + "px";
@@ -445,6 +458,9 @@ export class Arena {
     this.landingRings.forEach((ring,i)=>{const t=b.tops[i];this.placeFloorRing(ring,t.x,t.z);});
   }
   private resetEffects() {
+    this.contactVfx.clear();this.motionRibbons.forEach(r=>r.visible=false);
+    this.combatAz=this.angle+.4;
+    this.combatOffset=0;this.camera.clearViewOffset();
     this.friction=this.friction.map((_,i)=>frictionFrame(1,0,0,i));
     this.launchAt=-Infinity;this.spinContactAt=-Infinity;this.renderer.domElement.dataset.spinContact="none";
     this.highlightImpactActive=false;
@@ -519,6 +535,7 @@ export class Arena {
       if(opposed&&!this.reduced){this.spinContactAt=this.time;this.hitRing.position.set(e.x,stadiumSurface(Math.hypot(e.x,e.z))+.09,e.z);(this.hitRing.material as THREE.MeshBasicMaterial).color.copy((this.traitRings[0].material as THREE.MeshBasicMaterial).color).lerp((this.traitRings[1].material as THREE.MeshBasicMaterial).color,.5);}
       const colors=this.models.map(g=>(g.userData.effects as BeyEffects).color);
       const profile = impactProfile(dashHit ? Math.max(10,e.strength*1.35) : e.strength);
+      if(!this.reduced)this.contactVfx.emit({time:this.time,x:e.x,z:e.z,strength:dashHit?Math.max(10,e.strength):e.strength,nx:contact?.nx??1,nz:contact?.nz??0,glance:contact?1-contact.headOn:0,color:colors[0],otherColor:colors[1]});
       if(contact){profile.gain*=contact.weight;profile.sparks=Math.max(2,Math.round(profile.sparks*contact.weight));profile.shake*=contact.headOn*contact.headOn;}
       if(opposed)this.spinContactPower=.65*Math.max(0,(profile.gain-.36)/1.14);
       if(dashHit) {
@@ -542,8 +559,8 @@ export class Arena {
       for (let i = 0; i < count; i++) {
         const a = i * 2.39996 + e.time,glance=contact?1-contact.headOn:0,nx=contact?.nx??1,nz=contact?.nz??0;
         const accent=accents[i%2];
-        const life = this.reduced ? .08 : (.12 + profile.tier * .055 + (i % 4) * .025)*accent.decay;
-        const speed = this.reduced ? 0 : (.7 + profile.gain) * (1 + (i % 4) * .65)*accent.spread;
+        const life = this.reduced ? .08 : (.14 + profile.tier * .065 + (i % 4) * .028)*accent.decay;
+        const speed = this.reduced ? 0 : (.7 + profile.gain) * (1 + (i % 4) * .65)*accent.spread*1.2;
         this.particles.push({
           p: new THREE.Vector3(e.x, height, e.z),
           v: new THREE.Vector3(
@@ -655,6 +672,7 @@ export class Arena {
       this.renderer.domElement.dataset.opening = openingPhase;
     const launchAge=this.time-this.launchAt,launchPulse=!this.reduced&&battle&&!entry?Math.max(0,1-launchAge/.55):0;
     const launchPhase=launchPulse>0?'burst':'none';if(this.renderer.domElement.dataset.launch!==launchPhase)this.renderer.domElement.dataset.launch=launchPhase;
+    this.contactVfx.update(this.time,this.reduced||!battle||!!entry);
     this.landingRings.forEach(r=>{r.visible=launchPulse>0;if(launchPulse>0){r.scale.setScalar(1+(1-launchPulse)*3);(r.material as THREE.MeshBasicMaterial).opacity=launchPulse*.7;}});
     const az = inspecting ? this.angle : this.angle * 0.3+(this.highlightShot==="approach"?.75:this.highlightShot==="finish"?-.45:0);
     const previewDistance = this.exploded ? 2.4 : 1.9;
@@ -702,6 +720,29 @@ export class Arena {
         base.sub(look).multiplyScalar(factor).add(look);
       }
     }
+    const combatShot=!!battle&&this.closeUp&&!battle.result&&!entry&&!this.highlightShot&&this.replayView==='auto';
+    const combatPoints=combatShot?poses!.map(p=>({x:p.x,y:stadiumSurface(Math.hypot(p.x,p.z))+.34,z:p.z})):null;
+    if(combatPoints){
+      const [a,b]=combatPoints,distance=Math.hypot(a.x-b.x,a.z-b.z);
+      let targetAz=az+.4;
+      if(this.camera.aspect<.8&&distance>2.4&&!this.reduced){
+        const axis=Math.atan2(a.x-b.x,a.z-b.z);
+        const delta=Math.atan2(Math.sin(axis-this.combatAz),Math.cos(axis-this.combatAz));
+        targetAz=this.combatAz+(delta>Math.PI/2?delta-Math.PI:delta< -Math.PI/2?delta+Math.PI:delta);
+      }
+      if(this.cameraSnap)this.combatAz=targetAz;
+      else this.combatAz=combatTurn(this.combatAz,targetAz,damping(cameraDt,3));
+      look.set((a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2);
+      const shot=combatFrame(combatPoints,this.camera.fov,this.camera.aspect,this.combatAz);
+      // Leave breathing room in normal play so a dash hit can close in without cropping.
+      base.set(shot.x,shot.y,shot.z).sub(look).multiplyScalar(1.09-hit.zoom*.06).add(look);
+    }
+    const offsetTarget=combatShot?.10:0;
+    const nextOffset=this.cameraSnap||!combatShot?offsetTarget:THREE.MathUtils.lerp(this.combatOffset,offsetTarget,damping(cameraDt,6));
+    if(Math.abs(nextOffset-this.combatOffset)>1e-6){
+      this.combatOffset=nextOffset;
+      this.camera.setViewOffset(this.camera.aspect*1000,1000,0,-this.combatOffset*1000,this.camera.aspect*1000,1000);
+    }
     if (entry) {
       look.y += entry.height * 0.25;
       base.y += entry.height * 0.18;
@@ -734,7 +775,11 @@ export class Arena {
       this.camera.position.lerp(base, cameraBlend);
       this.cameraFocus.lerp(look, cameraBlend);
     }
-    if(battle&&cameraDt>0)this.fitHighlight(battle,poses!);
+    if(combatPoints){
+      this.combatNormal.copy(this.camera.position).sub(this.cameraFocus).normalize();
+      const required=combatDistance(combatPoints,this.cameraFocus,this.combatNormal,this.camera.fov,this.camera.aspect);
+      if(this.camera.position.distanceTo(this.cameraFocus)<required)this.camera.position.copy(this.combatNormal).multiplyScalar(required).add(this.cameraFocus);
+    } else if(battle&&cameraDt>0)this.fitHighlight(battle,poses!);
     this.camera.lookAt(this.cameraFocus);
     this.shakeAge += dt;
     const kick = impactShake(this.shakeAge, this.shake, this.reduced);
@@ -877,19 +922,22 @@ export class Arena {
         line.visible = !this.reduced && !opening && !battle!.result && t.rpm > 0.3;
         (line.material as THREE.LineBasicMaterial).opacity =
           t.dashUntil > battle!.time ? 0.95 : 0.28;
-        const ribbon=this.dashRibbons[i],rp=ribbon.geometry.getAttribute("position") as THREE.BufferAttribute,rc=ribbon.geometry.getAttribute("color") as THREE.BufferAttribute,tint=ribbon.userData.tint as THREE.Color;
-        ribbon.visible=!opening&&!battle!.result&&dash.intensity>.01&&path.length>=6;
+        for(let layer=0;layer<2;layer++){
+        const ribbon=layer?this.motionRibbons[i]:this.dashRibbons[i],rp=ribbon.geometry.getAttribute("position") as THREE.BufferAttribute,rc=ribbon.geometry.getAttribute("color") as THREE.BufferAttribute,tint=ribbon.userData.tint as THREE.Color;
+        const intensity=layer?Math.min(.65,Math.max(0,(speed-.3)/4))*Math.min(1,pose.rpm):dash.intensity;
+        ribbon.visible=!this.reduced&&!opening&&!battle!.result&&intensity>.01&&path.length>=6&&(!layer||dash.intensity<.1);
         let vertex=0;
         if(ribbon.visible)for(let segment=0;segment<path.length/3-1;segment++){
           const dx=path[(segment+1)*3]-path[segment*3],dz=path[(segment+1)*3+2]-path[segment*3+2],len=Math.max(.001,Math.hypot(dx,dz));
           for(let v=0;v<6;v++){
             const point=segment+RIBBON_POINT[v],sign=RIBBON_SIDE[v],fade=(point/(path.length/3-1))**2;
-            const width=(.012+fade*.14*fx.dash.width)*(1+fx.dash.pulse*Math.sin(this.time*42-point*1.5))*dash.intensity;
+            const width=(.018+fade*(layer?.10:.18)*fx.dash.width)*(layer?1:1+fx.dash.pulse*Math.sin(this.time*42-point*1.5))*intensity;
             rp.setXYZ(vertex,path[point*3]-dz/len*width*sign,path[point*3+1],path[point*3+2]+dx/len*width*sign);
-            rc.setXYZW(vertex,tint.r,tint.g,tint.b,fade*dash.intensity);vertex++;
+            rc.setXYZW(vertex,tint.r,tint.g,tint.b,fade*intensity);vertex++;
           }
         }
         ribbon.geometry.setDrawRange(0,vertex);rp.needsUpdate=rc.needsUpdate=true;
+        }
       } else {
         g.scale.setScalar(1);
         const a = this.time * (i ? -0.7 : 0.55) + i * Math.PI;
@@ -914,7 +962,7 @@ export class Arena {
         });
       }
     });
-    if (!battle) {this.trails.forEach((l) => (l.visible = false));this.dashRibbons.forEach(r=>r.visible=false);}
+    if (!battle) {this.trails.forEach((l) => (l.visible = false));this.dashRibbons.forEach(r=>r.visible=false);this.motionRibbons.forEach(r=>r.visible=false);}
     this.particles = this.particles.filter((p) => p.life > dt);
     const pos = this.particleGeometry.getAttribute(
         "position",

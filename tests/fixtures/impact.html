@@ -6,6 +6,7 @@ import{fixtureProfile}from"./render-profile.ts";import { Arena } from "/src/aren
 import { Sound } from "/src/audio.ts";
 import { BEYS } from "/src/catalog.ts";
 import { createBattle } from "/src/physics.ts";
+import * as THREE from 'three';
 const arena = new Arena(), sound = new Sound(), profile=fixtureProfile(arena);
 arena.setBeys([BEYS[0],BEYS[11]]); arena.attach(document.querySelector("#stage"),"battle");
 const battle = createBattle(BEYS[0],BEYS[11],[{power:.9,lane:1,angle:0},{power:.9,lane:1,angle:0}],13);
@@ -47,5 +48,26 @@ window.impactMetrics=()=>({renderProfile:profile.info(),particles:arena.particle
  streaks:arena.sparkStreaks?.geometry.drawRange.count??0, flashes:arena.impactFlashes?.filter(f=>f.material.opacity>0).length??0,
  duck:sound.musicDuck?.gain.value??1,music:sound.music?.gain.value??0,playing:sound.playing?.mode,
  peakSfx,musicAtPeak,peakMix,minDuck,quaternion:arena.camera.quaternion.toArray()});
+window.presentationCase=(name)=>{
+ paused=true;
+ if(name==='motion'||name==='spread'){
+  arena.seekBattle(battle);
+  for(let frame=0;frame<30;frame++){
+   battle.tops.forEach((t,i)=>{t.x=(i?1:-1)*(name==='spread'?3.8:1.2)+frame*.01;t.z=name==='spread'?(i?-.4:.4):Math.sin(frame*.03)*.8;t.vx=3;t.vz=.6;});
+   arena.draw(1/60,battle);
+  }
+ } else if(name==='clear')arena.seekBattle(battle);
+ else if(name==='expire')arena.draw(.55,battle);
+ const before=JSON.stringify(battle);arena.draw(0,battle);
+ const bounds=arena.models.map(g=>{
+  const b=new THREE.Box3().setFromObject(g,true),v=new THREE.Vector3();let x=0,y=0;
+  for(const px of[b.min.x,b.max.x])for(const py of[b.min.y,b.max.y])for(const pz of[b.min.z,b.max.z]){v.set(px,py,pz).project(arena.camera);x=Math.max(x,Math.abs(v.x));y=Math.max(y,Math.abs(v.y));}
+  return {x,y};
+ });
+ return {unchanged:before===JSON.stringify(battle),time:arena.time,bounds,
+  waves:arena.contactVfx.mesh.visible,waveVertices:arena.contactVfx.mesh.geometry.drawRange.count,contacts:arena.contactVfx.active,
+  ribbons:arena.motionRibbons.map(m=>({visible:m.visible,count:m.geometry.drawRange.count,id:m.geometry.uuid})),
+  waveId:arena.contactVfx.mesh.geometry.uuid,geometries:arena.renderer.info.memory.geometries,drawCalls:arena.renderer.info.render.calls};
+};
 requestAnimationFrame(frame);
 </script></html>
