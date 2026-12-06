@@ -48,22 +48,20 @@ test('手機精彩重播終結音效可跳過並清理受測聲源',async({page}
  await page.locator('#finish').click();await expect.poll(async()=>(await metrics(page)).cueRates[0]).toBeCloseTo(.55,4);await page.locator('#skip').click();await expect(page.locator('#phase')).toHaveText('已跳過');const skipped=await metrics(page);expect(skipped.shot).toBe(null);expect(skipped.cues+skipped.impacts+skipped.dashes).toBe(0);expect(skipped.sourceStable).toBe(true);
 });
 test('實際遊戲自動精彩重播可暫停並一鍵跳過，只結算原結果一次',async({page})=>{
- const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewportSize({width:390,height:844});await page.addInitScript(()=>{Object.defineProperty(crypto,'getRandomValues',{value:(a:Uint32Array)=>{a.fill(7181);return a;}});});
- const action=(a:string)=>page.locator(`[data-action="${a}"]`);await page.goto('/');await action('play').first().click();await action('quick').click();await action('confirm-team').click();await action('begin-match').click();
- let found=false,rounds=0;
- for(let i=0;i<6;i++){
-  rounds++;
-  await page.keyboard.press('Space');await expect(page.locator('#app')).toHaveAttribute('data-screen','battle',{timeout:12000});while(await action('speed').textContent()!=='4×')await action('speed').click();
-  await expect(page.locator('#highlight-panel,[data-action="next-round"],[data-action="rematch"]').first()).toBeVisible({timeout:45000});
-  if(await page.locator('#highlight-panel').isVisible()){
-   await expect(page.locator('#highlight-type')).toContainText(/爆裂終結|越界終結|極限終結/);
-   found=true;await action('pause').first().click();const progress=await page.locator('#highlight-progress').getAttribute('style');await page.waitForTimeout(120);expect(await page.locator('#highlight-progress').getAttribute('style')).toBe(progress);
-   const signatures=page.getByRole('group',{name:'陀螺旋向與軸心特徵'});await expect(signatures.locator('span')).toHaveCount(2);
-   await expect(signatures).toContainText(/左迴旋|右迴旋/);expect(await signatures.evaluate(el=>{const r=el.getBoundingClientRect(),panel=el.closest('section')!.getBoundingClientRect();return r.left>=panel.left&&r.right<=panel.right;})).toBe(true);
-   await page.screenshot({path:'artifacts/highlight-paused-mobile-v0150.png'});await action('pause').first().click();await page.screenshot({path:'artifacts/highlight-live-mobile-v0150.png'});await action('pause').first().click();await action('skip-highlight').click();await expect(page.locator('#highlight-panel')).toHaveCount(0);await expect(page.locator('.round-result,.result-hero')).toBeVisible();
-   if(await page.locator('.round-result').isVisible())await expect(page.locator('.round-result .eyebrow')).toHaveText(`ROUND ${rounds} COMPLETE`);else await expect(page.locator('.report-panel table').first().locator('tbody tr')).toHaveCount(rounds);break;
-  }
-  if(await action('next-round').isVisible())await action('next-round').click();else{rounds=0;await action('rematch').click();}
- }
- expect(found).toBe(true);expect(errors).toEqual([]);
+ const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewportSize({width:390,height:844});await page.emulateMedia({reducedMotion:'no-preference'});
+ // Automatic launch fixes power as well as seed; manual charge depends on wall time.
+ await page.addInitScript(()=>{Object.defineProperty(crypto,'getRandomValues',{value:(a:Uint32Array)=>{a.fill(20261114);return a;}});});
+ const action=(a:string)=>page.locator(`[data-action="${a}"]`);await page.goto('/');await action('quick-battle').click();
+ await expect(page.locator('#app')).toHaveAttribute('data-screen','battle',{timeout:12000});while(await action('speed').textContent()!=='4×')await action('speed').click();
+ await expect(page.locator('#highlight-panel')).toBeVisible({timeout:45000});
+ await expect(page.locator('#highlight-type')).toContainText('極限終結');
+ await action('pause').first().click();const progress=await page.locator('#highlight-progress').getAttribute('style');await page.waitForTimeout(120);expect(await page.locator('#highlight-progress').getAttribute('style')).toBe(progress);
+ const signatures=page.getByRole('group',{name:'陀螺旋向與軸心特徵'});await expect(signatures.locator('span')).toHaveCount(2);
+ await expect(signatures).toContainText(/左迴旋|右迴旋/);expect(await signatures.evaluate(el=>{const r=el.getBoundingClientRect(),panel=el.closest('section')!.getBoundingClientRect();return r.left>=panel.left&&r.right<=panel.right;})).toBe(true);
+ await page.screenshot({path:'artifacts/highlight-paused-mobile-v0150.png'});await action('pause').first().click();await page.screenshot({path:'artifacts/highlight-live-mobile-v0150.png'});await action('pause').first().click();await action('skip-highlight').click();await expect(page.locator('#highlight-panel')).toHaveCount(0);
+ await expect(page.locator('.round-result')).toHaveCount(1);
+ await expect(page.locator('.round-result .eyebrow')).toHaveText('ROUND 1 COMPLETE');
+ await expect(page.locator('.round-result')).toHaveAttribute('data-finish','extreme');
+ await expect(page.locator('.round-score')).toHaveText(/^\s*3\s*:\s*0\s*$/);
+ expect(errors).toEqual([]);
 });
