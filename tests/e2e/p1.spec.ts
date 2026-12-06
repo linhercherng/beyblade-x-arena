@@ -1,9 +1,10 @@
 import {test,expect,type Page} from '@playwright/test';
+import{profileGame}from'./game-render-profile.ts';
 test.setTimeout(45000);
 test.use({hasTouch:true,isMobile:true,viewport:{width:390,height:1080}});
 const action=(page:Page,a:string)=>page.locator(`[data-action="${a}"]`);
-async function localLaunch(page:Page){
- await page.goto('/');await page.locator('[data-action="mode"][data-value="local"]').click();
+async function localLaunch(page:Page,url='/'){
+ await page.goto(url);await page.locator('[data-action="mode"][data-value="local"]').click();
  await action(page,'play').first().click();await action(page,'quick').click();await action(page,'confirm-team').click();
  await action(page,'handoff').click();await action(page,'quick').click();await action(page,'confirm-team').click();await action(page,'begin-match').click();
 }
@@ -60,9 +61,12 @@ test('音訊提示依狀態更新一次，中斷禁用重試，逾時和拒絕�
  await expect(page.locator('#audio-status-text')).toContainText('音訊正常');
 });
 test('配樂載入失敗後鍵盤重試，不誤觸發射或呼喊，成功後只播放一份',async({page})=>{
+ // Software-GPU shader startup shares the case budget; functional waits remain unchanged.
+ if(process.env.CI)test.setTimeout(120000);
  let blocked=true,requests=0;
  await page.route('**/audio/*.mp3',async route=>{requests++;if(blocked)await route.abort();else await route.continue();});
- await localLaunch(page);
+ await profileGame(page);await localLaunch(page,process.env.CI?'/?software-gpu':'/');
+ if(process.env.CI){const p=await page.evaluate(()=>(window as any).gameRenderProfiles.at(-1)());expect(p.softwareGpu).toBe(true);expect(p.audioOnly).toBe(false);expect(p.pixelRatio).toBe(.25);expect(p.shadows).toBe(false);}
  await expect(page.locator('#audio-notice-text')).toContainText('配樂載入失敗');
  const retry=page.getByRole('button',{name:'重試音訊',exact:true});
  await retry.focus();const before=requests;await page.keyboard.press('Space');
