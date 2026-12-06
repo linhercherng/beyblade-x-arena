@@ -4,6 +4,16 @@ import{stopMotion}from'./motion.ts';
 export type Cue = Finish | "draw" | "victory" | "defeat";
 export const FINISH_COLORS = { spin: "#b6f55b", burst: "#ffbc56", over: "#68dbff", extreme: "#ff634c", draw: "#b9c9d7" };
 export const FINISH_RECOVERY = .22;
+export function finishDrama(kind:Finish|'draw',age:number,reduced=false){
+  if(reduced||kind==='spin'||kind==='draw')return{rate:1,orbit:0,elevation:.75,shock:0,trail:0,landingAt:-1};
+  const t=Math.max(0,Number.isFinite(age)?age:0),landingAt=kind==='burst'?1.17:kind==='over'?.95:.55;
+  const landing=t<landingAt?0:Math.max(0,1-(t-landingAt)/.22);
+  return{rate:kind==='burst'?.42:kind==='over'?.6:.35,
+    orbit:(kind==='burst'?.38:kind==='over'?-.18:-.25)*(1-Math.exp(-t*4)),
+    elevation:kind==='burst'?.7:kind==='over'?.58:.42,
+    shock:Math.max(Math.max(0,1-t/.24)*(kind==='over'?.45:1),landing),
+    trail:kind==='burst'?0:Math.max(0,1-t/1.25),landingAt};
+}
 export function finishPlayback(age: number, initialRate=1) {
   const t=Math.max(0,age),ramp=Math.min(t,FINISH_RECOVERY);
   return t-(1-initialRate)*(ramp-ramp*ramp/(2*FINISH_RECOVERY));
