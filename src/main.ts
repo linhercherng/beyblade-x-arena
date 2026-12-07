@@ -1,4 +1,5 @@
 import{beySignature}from'./bey-effects.ts';
+import{supportState,supportSummary,shouldSupport,SUPPORT_LIMIT,SUPPORT_LABEL}from'./support.ts';
 import{CATALOG_CHECKED_AT,catalogRevision,battleRevision}from'./catalog-revisions.ts';
 import{backupSummary}from'./backup-preview.ts';
 import{LaunchCountdown}from'./launch-countdown.ts';
@@ -414,10 +415,36 @@ function launchControls(player: 0 | 1) {
   const b = getBey(match!.teams[player][match!.slot]);
   return `<section class="launch-controls panel ${locked[player] ? "locked" : ""}" data-player="${player}" aria-label="${player+1}P 發射操作"><div class="launch-heading"><span class="player-chip">${player === 0 ? "1P" : "2P"}</span><h3>${beyName(b)}</h3><span id="lock-status-${player}">${locked[player] ? "發射已鎖定 ✓" : "調整你的發射"}</span></div><div class="launch-options"><div><span class="field-label">落點 <small>${player === 0 ? "A / S / D" : "← / ↓ / →"}</small></span><div class="lane-options">${["內側", "中間", "外側"].map((l, i) => btn(l, "lane", inputs[player].lane === i ? "selected" : "", `data-player="${player}" data-value="${i}" ${locked[player] ? "disabled" : ""}`)).join("")}</div></div><div class="angle-label"><label for="launch-angle-${player}">傾角 <b id="angle-value-${player}">${inputs[player].angle}°</b></label><input id="launch-angle-${player}" type="range" min="0" max="30" value="${inputs[player].angle}" data-angle="${player}" aria-valuetext="${inputs[player].angle}度" aria-label="${player + 1}P 發射傾角" ${locked[player] ? "disabled" : ""}/>${match!.mode==="local"?`<div class="angle-steps">${[-1,1].map(v=>btn(v<0?"−1°":"+1°","angle-step","secondary",`data-player="${player}" data-value="${v}" aria-label="${player+1}P 傾角${v<0?"減少":"增加"}1度" ${locked[player]?"disabled":""}`)).join("")}</div>`:""}<small>傾角越大，初始傾斜與橫移越明顯</small></div>${match!.mode==="local"?`<div class="direction-label"><span>傾斜方向</span><div class="direction-options" role="group" aria-label="${player+1}P 傾斜方向">${[[-1,"內切"],[0,"沿旋"],[1,"外切"]].map(([v,label])=>btn(String(label),"direction",(inputs[player].direction??0)===v?"selected":"",`data-player="${player}" data-value="${v}" aria-pressed="${(inputs[player].direction??0)===v}" ${locked[player]?"disabled":""}`)).join("")}</div></div>`:`<label class="direction-label">傾斜方向<select data-direction="${player}" aria-label="${player+1}P 傾斜方向" ${locked[player]?"disabled":""}>${[[-1,"偏內切"],[0,"沿旋向"],[1,"偏外切"]].map(([v,label])=>`<option value="${v}" ${(inputs[player].direction??0)===v?"selected":""}>${label}</option>`).join("")}</select></label>` }<div class="charge-block"><span class="field-label">蓄力 <small>黃綠區 = 完美發射</small></span><div class="charge-track"><span class="perfect-zone"></span><i id="charge-${player}"></i></div></div>${btn(locked[player] ? `已就緒 ${Math.round(inputs[player].power * 100)}%` : `鎖定發射 <small>${match!.mode==="local"?"按下即鎖定 · ":""}${player === 0 ? "SPACE" : "ENTER"}</small>`, "lock", "primary", `data-player="${player}" ${locked[player] ? "disabled" : ""}`)}</div></section>`;
 }
+function supportControl(player:0|1){
+ return `<div class="support-player" data-support-player="${player}">${btn(`${player+1}P 氣勢呼喊 <b id="support-left-${player}">${SUPPORT_LIMIT}/${SUPPORT_LIMIT}</b><small id="support-ready-${player}">${player===0?'SPACE':'ENTER'} · 對準中心</small><span class="support-meter" aria-hidden="true"><i class="support-good"></i><i class="support-perfect"></i><i class="support-cursor" id="support-cursor-${player}"></i></span>`,'shout',`shout-button${player?' p2':''}`,`data-player="${player}" id="shout-${player}" aria-describedby="support-feedback-${player}" disabled`)}<output class="support-feedback" id="support-feedback-${player}" role="status" aria-live="polite">節奏應援 · 靠近齒軌再按</output></div>`;
+}
+function updateSupportHud(){
+ if(!battle||battle.supportVersion!==1||!['battle','countdown'].includes(screen))return;
+ for(const player of [0,1]as const){
+  const button=byId(`shout-${player}`)as HTMLButtonElement|null;if(!button)continue;
+  const state=supportState(battle.tick,battle.shouts[player]),low=battle.tops[player].rpm<=.24,waiting=screen==='countdown'||launchCountdown.cue===0&&!launchCountdown.started;
+  if(button.dataset.grade!==state.grade)button.dataset.grade=state.grade;
+  button.disabled=paused||waiting||!!battle.result||!state.ready||low;
+  const cursor=byId(`support-cursor-${player}`),position=`translateX(${state.phase*100}%)`;
+  if(cursor&&cursor.style.transform!==position)cursor.style.transform=position;
+  const left=byId(`support-left-${player}`),label=`${state.remaining}/${SUPPORT_LIMIT}`;if(left&&left.textContent!==label)left.textContent=label;
+  const ready=byId(`support-ready-${player}`),text=waiting?'等待發射':!state.remaining?'本場三次已用完':state.cooldown?`冷卻 ${Math.ceil(state.cooldown/120)} 秒`:low?'轉速不足':`${player===0?'SPACE':'ENTER'} · ${Math.hypot(battle.tops[player].x,battle.tops[player].z)>3.3?'接軌窗口':'對準中心'}`;
+  if(ready&&ready.textContent!==text)ready.textContent=text;
+ }
+}
+function useShout(player:0|1){
+ if(!battle)return false;
+ const grade=supportState(battle.tick,battle.shouts[player]).grade;
+ if(!shout(battle,player))return false;
+ const event=battle.events.at(-1)!;arena?.event(event);sound.event(event);
+ const feedback=byId(`support-feedback-${player}`);
+ if(feedback)feedback.textContent=`${SUPPORT_LABEL[grade]}應援 · ${Math.hypot(battle.tops[player].x,battle.tops[player].z)>3.3?'抓住接軌機會':'靠近齒軌再用更有效'}`;
+ updateSupportHud();return true;
+}
 function renderArena() {
   const launching = screen === "launch";
   shell(
-    `${practiceId&&launching?practiceGuide():''}<div class="battle-topline"><div><span class="eyebrow">${screen === "replay" ? "DETERMINISTIC REPLAY" : "3 ON 3 / FIRST TO 4"}</span><h1>${screen === "replay" ? "對戰重播" : practiceId?"發射練習":`第 ${match!.rounds.length + 1} 場對決`}</h1></div><div class="scoreboard"><span class="p1-score">${match!.scores[0]}</span><span>VS <small>先取 4 分</small></span><span class="p2-score">${match!.scores[1]}</span></div><div class="battle-tools">${btn(document.fullscreenElement ? "退出全螢幕" : "全螢幕", "fullscreen", "secondary")}${btn("近鏡", "close-up", "secondary", `aria-pressed="${arena?.closeUp ?? false}"`)}${btn(speed + "×", "speed", "secondary", 'id="speed-button"')}${btn("暫停", "pause", "secondary", 'id="pause-button"')}${btn(screen === "replay" ? "返回戰績" : "離開對戰", "exit", "text-button")}</div></div><div class="battle-scene">${hud(0)}<div id="stage" class="battle-stage"></div>${hud(1)}<div id="battle-message" class="battle-message" aria-live="polite"></div><div class="arena-bottom-label"><span>OVER <b>+2</b></span><span class="extreme-label">XTREME ZONE <b>+3</b></span><span>OVER <b>+2</b></span></div><div id="pause-overlay" class="pause-overlay" hidden><h2>對戰已暫停</h2>${btn("繼續對戰 →", "pause", "primary")}<p>切換視窗或音訊中斷時會自動暫停</p></div></div><div id="battle-controls" data-mode="${match!.mode}">${launching ? `<div class="launch-panels">${launchControls(0)}${match!.mode === "local" ? launchControls(1) : `<div class="cpu-ready panel"><span class="eyebrow">${practiceId?"REFERENCE LAUNCH":"CPU READY"}</span><h3>${practiceId?"固定對照已就緒":"電腦已就緒"}</h3><p>${practiceId?"相同陀螺 · 90%力量 · 中間 · 10° · 沿旋":"等待你的完美發射"}</p><span class="cpu-pulse"></span></div>`}</div>` : screen === "replay" ? `${replayControls()}` : `<div class="shout-controls">${btn("1P 氣勢呼喊 <small>SPACE · 每場一次</small>", "shout", "shout-button", `data-player="0" id="shout-0" ${screen === "countdown" ? "disabled" : ""}`)}${match!.mode === "local" ? btn("2P 氣勢呼喊 <small>ENTER · 每場一次</small>", "shout", "shout-button p2", `data-player="1" id="shout-1" ${screen === "countdown" ? "disabled" : ""}`) : "<p>在接近齒軌時呼喊，兩秒內更容易觸發極限衝刺。</p>"}<span class="battle-clock" role="timer" aria-label="對決經過時間" aria-live="off"><span id="battle-time">00.0 秒</span><small id="battle-phase">15–40 秒對決</small></span></div>`}</div>`,
+    `${practiceId&&launching?practiceGuide():''}<div class="battle-topline"><div><span class="eyebrow">${screen === "replay" ? "DETERMINISTIC REPLAY" : "3 ON 3 / FIRST TO 4"}</span><h1>${screen === "replay" ? "對戰重播" : practiceId?"發射練習":`第 ${match!.rounds.length + 1} 場對決`}</h1></div><div class="scoreboard"><span class="p1-score">${match!.scores[0]}</span><span>VS <small>先取 4 分</small></span><span class="p2-score">${match!.scores[1]}</span></div><div class="battle-tools">${btn(document.fullscreenElement ? "退出全螢幕" : "全螢幕", "fullscreen", "secondary")}${btn("近鏡", "close-up", "secondary", `aria-pressed="${arena?.closeUp ?? false}"`)}${btn(speed + "×", "speed", "secondary", 'id="speed-button"')}${btn("暫停", "pause", "secondary", 'id="pause-button"')}${btn(screen === "replay" ? "返回戰績" : "離開對戰", "exit", "text-button")}</div></div><div class="battle-scene">${hud(0)}<div id="stage" class="battle-stage"></div>${hud(1)}<div id="battle-message" class="battle-message" aria-live="polite"></div><div class="arena-bottom-label"><span>OVER <b>+2</b></span><span class="extreme-label">XTREME ZONE <b>+3</b></span><span>OVER <b>+2</b></span></div><div id="pause-overlay" class="pause-overlay" hidden><h2>對戰已暫停</h2>${btn("繼續對戰 →", "pause", "primary")}<p>切換視窗或音訊中斷時會自動暫停</p></div></div><div id="battle-controls" data-mode="${match!.mode}">${launching ? `<div class="launch-panels">${launchControls(0)}${match!.mode === "local" ? launchControls(1) : `<div class="cpu-ready panel"><span class="eyebrow">${practiceId?"REFERENCE LAUNCH":"CPU READY"}</span><h3>${practiceId?"固定對照已就緒":"電腦已就緒"}</h3><p>${practiceId?"相同陀螺 · 90%力量 · 中間 · 10° · 沿旋":"等待你的完美發射"}</p><span class="cpu-pulse"></span></div>`}</div>` : screen === "replay" ? `${replayControls()}` : `<div class="shout-controls">${supportControl(0)}${match!.mode === "local" ? supportControl(1) : "<p>節奏應援：中央綠區最準，靠軌再按。每場三次、冷卻四秒；1×更容易掌握。</p>"}<span class="battle-clock" role="timer" aria-label="對決經過時間" aria-live="off"><span id="battle-time">00.0 秒</span><small id="battle-phase">15–40 秒對決</small></span></div>`}</div>`,
   );
   setPaused(paused);
 }
@@ -453,6 +480,7 @@ function startCountdown(){
     inputs,
     roundSeed(match!),
   );
+  battle.supportVersion=1;
   previousPoses = capturePoses(battle, previousPoses);
   screen = "countdown";
   launchCountdown=new LaunchCountdown();
@@ -529,6 +557,7 @@ function beginHighlight() {
 }
 function roundInsightView(r:Round,mode:Mode){
   const insight=roundInsight(r);
+  if(r.supportVersion===1)insight.rows.push({label:'節奏應援技巧',values:r.shouts.map(supportSummary) as [string,string]});
   const winner=r.result.winner===null?'':r.result.winner===0?'1P':mode==='cpu'?(practiceId?'對照':'CPU'):'2P';
   return `<details class="round-insight"><summary>第 ${r.index} 場 · 勝負原因與發射數據</summary><p>${winner?winner+' 勝出。':''}${safe(insight.reason)}</p><div class="table-scroll"><table><thead><tr><th>本場紀錄</th><th>1P</th><th>${mode==="cpu"?practiceId?"對照":"CPU":"2P"}</th></tr></thead><tbody>${insight.rows.map(row=>`<tr><th>${row.label}</th>${row.values.map(value=>`<td>${safe(value)}</td>`).join("")}</tr>`).join("")}</tbody></table></div><p class="muted">${insight.complete?"數據取自本場保存紀錄，可用重播核對過程。":"此戰績未保存完整數據，原版重播仍保留。"}數據不代表各因素的因果占比。</p></details>`;
 }
@@ -725,7 +754,7 @@ function updateDeviceCheck(){
 }
 function help() {
   byId("modal-root")!.innerHTML =
-    `<div class="modal-backdrop"><section class="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title">${btn("×", "close-modal", "close-button", 'aria-label="關閉規則"')}<div class="eyebrow">HOW TO PLAY</div><h2 id="help-title">三顆王牌，先搶四分。</h2><ol><li>各選三顆不同戰刃，排定先鋒、中堅、大將。</li><li>設定落點、傾角與內外切方向，在黃綠最佳區鎖定蓄力。1P 用 A / S / D 與空白鍵；2P 用方向鍵與 Enter。</li><li>發射後自動碰撞。每場可呼喊一次，兩秒內提高齒軌衝刺能力。呼喊不補充轉速。</li><li>單場以 1× 模擬時間計算，維持 15–40 秒。前 15 秒保留最低 3% 轉速、40% 鎖扣與盤緣保護，碰撞仍會削弱狀態；30 秒後增加雙方耗轉，由場上狀態決勝。舊重播沿用原規則。</li><li>攻擊型擅長外圈追擊；防禦型守中反擊；持久型低速巡航與傳能；平衡型依傾角與軸心接觸改變攻守路徑。出口與畫面護牆開口一致，重擊與齒軌衝刺能將對手送出盤外。</li><li>旋轉終結 1 分、越界與爆裂 2 分、極限終結 3 分。雙方同時終結重打。</li><li>三場後依原順序循環，先得 4 分獲勝。戰績可備份並重播。</li></ol><p>發射力量決定初始能量；傾角與內外切方向改變姿態和路徑。運氣只小幅影響效率（±3%）、方向（±2°）和摩擦（±2%），相同種子可重現，不抽籤決勝。數值是遊戲平衡設定；相性由模擬表現產生。Beyblade 與型號名稱屬原權利人；本作為非官方粉絲作品，產品圖片來自 BeyGear 與 Takara Tomy，3D 側面為近似模型，聲音為原創合成。</p>${btn("裝置檢查", "device-check", "secondary")}${btn("準備好了 →", "close-modal", "primary")}</section></div>`;
+    `<div class="modal-backdrop"><section class="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title">${btn("×", "close-modal", "close-button", 'aria-label="關閉規則"')}<div class="eyebrow">HOW TO PLAY</div><h2 id="help-title">三顆王牌，先搶四分。</h2><ol><li>各選三顆不同戰刃，排定先鋒、中堅、大將。</li><li>設定落點、傾角與內外切方向，在黃綠最佳區鎖定蓄力。1P 用 A / S / D 與空白鍵；2P 用方向鍵與 Enter。</li><li>交戰中可進行三次節奏應援：1P空白鍵、2P Enter或各自的觸控按鍵，白線接近中央綠區時按下。完美、合拍與偏差會給予不同長度的短暫抓軌輔助，每次冷卻四秒。靠近齒軌再用更有效，低轉速無法使用；不補充轉速，也不直接決定勝負。舊戰績保留原本的一次呼喊規則。</li><li>單場以 1× 模擬時間計算，維持 15–40 秒。前 15 秒保留最低 3% 轉速、40% 鎖扣與盤緣保護，碰撞仍會削弱狀態；30 秒後增加雙方耗轉，由場上狀態決勝。舊重播沿用原規則。</li><li>攻擊型擅長外圈追擊；防禦型守中反擊；持久型低速巡航與傳能；平衡型依傾角與軸心接觸改變攻守路徑。出口與畫面護牆開口一致，重擊與齒軌衝刺能將對手送出盤外。</li><li>旋轉終結 1 分、越界與爆裂 2 分、極限終結 3 分。雙方同時終結重打。</li><li>三場後依原順序循環，先得 4 分獲勝。戰績可備份並重播。</li></ol><p>發射力量決定初始能量；傾角與內外切方向改變姿態和路徑。運氣只小幅影響效率（±3%）、方向（±2°）和摩擦（±2%），相同種子可重現，不抽籤決勝。數值是遊戲平衡設定；相性由模擬表現產生。Beyblade 與型號名稱屬原權利人；本作為非官方粉絲作品，產品圖片來自 BeyGear 與 Takara Tomy，3D 側面為近似模型，聲音為原創合成。</p>${btn("裝置檢查", "device-check", "secondary")}${btn("準備好了 →", "close-modal", "primary")}</section></div>`;
   document.body.classList.add("modal-open");
   byId("modal-root")!.querySelector<HTMLButtonElement>("button")?.focus();
 }
@@ -760,6 +789,7 @@ function setPaused(value: boolean) {
     pausedFinishAnimations = [];
   }
   paused = value;
+  updateSupportHud();
   const practiceSelect=byId('practice-bey')as HTMLSelectElement|null;if(practiceSelect)practiceSelect.disabled=value||locked[0];
   const overlay = byId("pause-overlay");
   if (overlay) {overlay.hidden = !paused;overlay.querySelector('button')!.textContent=screen==='replay'&&replayComplete?'從頭重播 →':'繼續對戰 →';}
@@ -798,6 +828,7 @@ function startReplay(id: string, index: number) {
     r.seed,
     r.engineVersion ?? 1,
   );
+  battle.supportVersion=r.supportVersion;
   previousPoses = capturePoses(battle);
   arena?.setBeys(r.beys.map(getBey));
   renderArena();
@@ -983,13 +1014,8 @@ app.addEventListener("click", (e) => {
       break;
     case "shout":
       if (screen === "battle" && !paused && battle) {
-        const p = Number(target.dataset.player) as 0 | 1;
-        if (shout(battle, p)) {
-          arena?.event(battle.events.at(-1)!);
-          sound.event(battle.events.at(-1)!);
-          target.setAttribute("disabled", "");
-          target.innerHTML = "氣勢已使用 ✓";
-        }
+        const p=Number(target.dataset.player);
+        if((p===0||p===1)&&(p===0||match?.mode==='local')&&(launchCountdown.cue!==0||launchCountdown.started))useShout(p);
       }
       break;
     case "pause":
@@ -1219,15 +1245,13 @@ function frame(time: number) {
       while (accumulator >= DT && !battle.result) {
         if (replay) {
           for (const p of [0, 1] as const)
-            if (replay.shouts[p].includes(battle.tick)) shout(battle, p);
+            if (replay.shouts[p].includes(battle.tick)){if(battle.supportVersion===1)useShout(p);else shout(battle,p);}
         } else if (
           match?.mode === "cpu" &&
           match.difficulty === "hard" &&
-          battle.time > 5 &&
-          !battle.tops[1].shouted &&
-          Math.hypot(battle.tops[1].x, battle.tops[1].z) > 2.5
+          (battle.supportVersion===1?shouldSupport(battle,1):battle.time>5&&!battle.tops[1].shouted&&Math.hypot(battle.tops[1].x,battle.tops[1].z)>2.5)
         )
-          shout(battle, 1);
+          {if(battle.supportVersion===1)useShout(1);else shout(battle,1);}
         capturePoses(battle, previousPoses);
         stepBattle(battle);
         if(!replay)highlightRecorder.record(battle);
@@ -1235,6 +1259,7 @@ function frame(time: number) {
           const dashHit=arena?.event(event,battle) ?? false;
           sound.event(event,dashHit,undefined,battle);
           if (event.type === "dash") {
+            if(battle.supportVersion===1&&battle.time<battle.tops[event.player].boostUntil){const feedback=byId(`support-feedback-${event.player}`);if(feedback)feedback.textContent='應援期間觸發極限衝刺！';}
             const msg = byId("battle-message");
             if (msg) {
               const top=battle.tops[event.player];
@@ -1318,6 +1343,7 @@ function frame(time: number) {
         : null,
       paused?0:realDt,
     );
+  updateSupportHud();
   sound.update(
     highlight?.battle ?? battle,
     active && (highlight?!highlight.battle.result:!battle?.result),

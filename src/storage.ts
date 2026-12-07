@@ -2,6 +2,7 @@ import { openDB } from "idb";
 import { BEYS, getBey, type BeyType } from "./catalog.ts";
 import { FINISH, type Finish } from "./physics.ts";
 import { scoreMatch, type Match, type Mode } from "./match.ts";
+import{SUPPORT_LIMIT,SUPPORT_COOLDOWN}from'./support.ts';
 
 export interface RecordCount {
   played: number;
@@ -189,6 +190,7 @@ export function validateMatch(v: unknown): Match {
         r.engineVersion !== 6 &&
         r.engineVersion !== 7) ||
       ((r.engineVersion === 5 || r.engineVersion === 6 || r.engineVersion === 7) && r.traitVersion !== 1) ||
+      (r.supportVersion!==undefined&&(r.supportVersion!==1||r.engineVersion!==7)) ||
       r.index !== index + 1 ||
       r.slot !== slot ||
       !integer(r.seed, 0xffffffff) ||
@@ -219,9 +221,10 @@ export function validateMatch(v: unknown): Match {
       !r.shouts.every(
         (a: unknown) =>
           Array.isArray(a) &&
-          a.length <= 1 &&
-          a.every((tick: unknown) =>
-            integer(tick, Math.ceil(r.result.time * 120)),
+          a.length <= (r.supportVersion===1?SUPPORT_LIMIT:1) &&
+          a.every((tick: unknown,index:number) =>
+            integer(tick, Math.ceil(r.result.time * 120))&&
+            (r.supportVersion!==1||((tick as number)<Math.round(r.result.time*120)&&(index===0||(tick as number)-a[index-1]>=SUPPORT_COOLDOWN))),
           ),
       ) ||
       !Array.isArray(r.reports) ||

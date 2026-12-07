@@ -13,6 +13,7 @@ export interface TopReport {
 }
 export interface Round {
   engineVersion?: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  supportVersion?:1;
   traitVersion?:number;
   index: number;
   slot: number;
@@ -75,6 +76,7 @@ export function applyRound(
   const beys = [m.teams[0][m.slot], m.teams[1][m.slot]] as [string, string];
   m.rounds.push({
     engineVersion: battle?.version ?? ENGINE_VERSION,
+    ...(battle?.supportVersion===1?{supportVersion:1 as const}:{}),
     ...((battle?.version??ENGINE_VERSION)>=5?{traitVersion:TRAIT_VERSION}:{}),
     index: m.rounds.length + 1,
     slot: m.slot,

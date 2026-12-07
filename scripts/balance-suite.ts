@@ -1,7 +1,8 @@
 import { BEYS, type BeyType } from "../src/catalog.ts";
 import { createBattle, stepBattle, shout, rng, type Battle } from "../src/physics.ts";
+import {shouldSupport} from '../src/support.ts';
 export const TYPES: BeyType[] = ["attack", "defense", "stamina", "balance"];
-export function runSuite(samples = 32, firstSeed = 1) {
+export function runSuite(samples = 32, firstSeed = 1, support = false) {
   const pools = TYPES.map((t) => BEYS.filter((b) => b.type === t));
   const totals = Object.fromEntries(
     TYPES.map((t) => [t, { played: 0, wins: 0, draws: 0, points: 0, dashes: 0, winFinishes: { spin: 0, burst: 0, over: 0, extreme: 0 } }]),
@@ -19,7 +20,7 @@ export function runSuite(samples = 32, firstSeed = 1) {
   const examples: Record<string, { beys: string[]; seed: number; launches: unknown; shouts: number[][]; time: number; winner: number | null }> = {};
   const times: number[] = [];
   const outsideCases: { beys: string[]; seed: number; launches: unknown; time: number }[] = [];
-  let dashes = 0;
+  let dashes = 0, supports = 0;
   for (let i = 0; i < 4; i++)
     for (let j = i; j < 4; j++)
       for (let n = 0; n < samples; n++) {
@@ -38,9 +39,13 @@ export function runSuite(samples = 32, firstSeed = 1) {
           const beys = swapped ? [b, a] : [a, b],
             launches = swapped ? [input[1], input[0]] : input;
           const s = createBattle(beys[0], beys[1], launches, seed);
+          if(support)s.supportVersion=1;
           while (!s.result && s.time < 90) {
-            if (s.tick === 720) shout(s, swapped ? 1 : 0);
-            if (s.tick === 840) shout(s, swapped ? 0 : 1);
+            if(support){for(const p of [0,1] as const)if(shouldSupport(s,p))shout(s,p);}
+            else {
+              if (s.tick === 720) shout(s, swapped ? 1 : 0);
+              if (s.tick === 840) shout(s, swapped ? 0 : 1);
+            }
             stepBattle(s);
           }
           if (!s.result) throw new Error(`未終結：${a.name}/${b.name}`);
@@ -50,6 +55,7 @@ export function runSuite(samples = 32, firstSeed = 1) {
           finishes[s.result.finish]++;
           examples[s.result.finish] ??= { beys: beys.map(b => b.id), seed, launches, shouts: s.shouts, time: s.time, winner: s.result.winner };
           dashes += s.tops[0].dashes + s.tops[1].dashes;
+          supports+=s.shouts[0].length+s.shouts[1].length;
           for (const p of [0, 1]) {
             const type = beys[p].type,
               opponent = beys[1 - p].type;
@@ -83,6 +89,7 @@ export function runSuite(samples = 32, firstSeed = 1) {
   return {
     samples,
     firstSeed,
+    ...(support?{supportVersion:1,supports}:{}),
     battles: times.length,
     minSeconds: round(times[0]),
     maxSeconds: round(times.at(-1)!),
@@ -116,7 +123,7 @@ export function runSuite(samples = 32, firstSeed = 1) {
     ),
   };
 }
-export function runEdges() {
+export function runEdges(support = false) {
   const opponents = TYPES.map((t) => BEYS.find((b) => b.type === t)!);
   let battles = 0,
     minSeconds = Infinity,
@@ -147,7 +154,11 @@ export function runEdges() {
             { power: p1, lane: 2 - lane, angle: 30 - angle,direction:-direction as -1|0|1 },
           ];
           const s = createBattle(a, b, inputs, seed);
-          while (!s.result && s.time < 50) stepBattle(s);
+          if(support)s.supportVersion=1;
+          while (!s.result && s.time < 50) {
+            if(support)for(const p of [0,1] as const)if(shouldSupport(s,p))shout(s,p);
+            stepBattle(s);
+          }
           battles++;
           minSeconds = Math.min(minSeconds, s.time);
           maxSeconds = Math.max(maxSeconds, s.time);
@@ -164,7 +175,7 @@ export function runEdges() {
   };
 }
 
-export function runAllPairs(observe?:(battle:Readonly<Battle>,profile:number)=>void) {
+export function runAllPairs(observe?:(battle:Readonly<Battle>,profile:number)=>void,support = false) {
   let battles = 0, minSeconds = Infinity, maxSeconds = 0;
   const failures: unknown[] = [];
   for (const [i, a] of BEYS.entries()) for (const [j, b] of BEYS.entries())
@@ -174,9 +185,13 @@ export function runAllPairs(observe?:(battle:Readonly<Battle>,profile:number)=>v
       const powers = [[.4, .4], [.65, 1], [1, 1], [.4 + random() * .6, .4 + random() * .6]][sample];
       const inputs = powers.map((power, p) => ({ power, lane: (sample + p) % 3, angle: sample === 3 ? random() * 30 : p ? 30 : 0,direction:Math.floor(random()*3)-1 as -1|0|1 }));
       const s = createBattle(a, b, inputs, seed);
+      if(support)s.supportVersion=1;
       while (!s.result && s.time < 41) {
-        if (sample % 2 && s.tick === 720) shout(s, 0);
-        if (sample % 2 && s.tick === 840) shout(s, 1);
+        if(support){for(const p of [0,1] as const)if(shouldSupport(s,p))shout(s,p);}
+        else {
+          if (sample % 2 && s.tick === 720) shout(s, 0);
+          if (sample % 2 && s.tick === 840) shout(s, 1);
+        }
         stepBattle(s);
       }
       battles++;

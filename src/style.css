@@ -3372,6 +3372,21 @@ button[aria-pressed="true"] {border-color:var(--accent);color:var(--accent)}
 .direction-options .selected {color:var(--accent);border-color:var(--accent);background:var(--surface)}
 #battle-controls[data-mode="local"] input[data-angle],
 #battle-controls[data-mode="local"] button {touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+
+.support-player {min-width:0;flex:1;max-width:360px}
+.support-player .shout-button {width:100%;min-width:0;padding:10px 14px}
+.support-player .shout-button b {font:600 11px var(--mono);margin-left:8px}
+.support-player .shout-button[data-grade="perfect"]:not(:disabled) {border-color:#dcffa5;color:#e2ffbe;background:#334922}
+.support-meter {display:block;position:relative;height:9px;margin-top:7px;background:#0c141e;border:1px solid #486341;overflow:hidden}
+.support-meter i {position:absolute;top:0;height:100%;pointer-events:none}
+.support-good {left:37.5%;width:25%;background:#87733a}
+.support-perfect {left:45.833333%;width:8.333333%;background:#b6f55b}
+.support-cursor {left:0;width:100%;border-left:3px solid #fff}
+.support-feedback {display:block;min-height:32px;font-size:12px;line-height:1.3;color:#b0c1cf;margin-top:4px}
+#battle-controls[data-mode="local"] .support-player {max-width:none;align-self:start}
+#battle-controls[data-mode="local"] [data-support-player="0"] {grid-column:1;grid-row:1}
+#battle-controls[data-mode="local"] [data-support-player="1"] {grid-column:3;grid-row:1}
+@media(max-width:700px){.support-player .shout-button {padding:9px 6px}}
 #battle-controls[data-mode="local"] input[data-angle] {height:36px;margin-top:0}
 
 .arena-view main {padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}

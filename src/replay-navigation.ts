@@ -2,6 +2,7 @@ import{getBey}from'./catalog.ts';import{createBattle,stepBattle,shout,DT,type Ba
 export function replayAt(round:Round,seconds:number,onEvent?:(event:BattleEvent)=>void){
  if(Number.isNaN(seconds)||seconds<0)throw new RangeError('重播時間無效');
  const b=createBattle(getBey(round.beys[0]),getBey(round.beys[1]),round.inputs,round.seed,round.engineVersion??1);
+ b.supportVersion=round.supportVersion;
  const target=Math.min(14400,Math.round(seconds/DT));
  while(!b.result&&b.tick<target){for(const p of [0,1]as const)if(round.shouts[p].includes(b.tick))shout(b,p);stepBattle(b);if(onEvent)for(const e of b.events)onEvent(e);}
  if(seconds===Infinity&&!b.result)throw new Error('此紀錄在120秒內未能重播完成');

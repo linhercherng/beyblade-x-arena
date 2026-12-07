@@ -4,6 +4,7 @@ import frozenStats from "./legacy-stats-v4.json" with {type:"json"};
 import frozenV5 from "./legacy-stats-v5.json" with {type:"json"};
 import frozenV6 from "./legacy-stats-v6.json" with {type:"json"};
 import {combatProfile,type CombatProfile} from "./combat-profiles.ts";
+import{supportState,SUPPORT_DURATION}from'./support.ts';
 export const ENGINE_VERSION = 7;
 export const COMBAT_STYLE: Record<BeyType, { label: string; description: string; force: number; brace: number; drain: number }> = {
   attack: { label: "外圈追擊", description: "高速繞行與齒軌追擊，以強衝量逼出盤外，但反作用力與耗轉較高。", force: 1.2, brace: 1.05, drain: 1.03 },
@@ -80,6 +81,7 @@ export interface BattleEvent {
 }
 export interface Battle {
   version?: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  supportVersion?:1;
   tops: [Top, Top];
   time: number;
   tick: number;
@@ -200,9 +202,11 @@ export function finishFor(
 }
 export function shout(s: Battle, player: 0 | 1) {
   const t = s.tops[player];
-  if (t.shouted || s.result) return false;
+  if(s.result)return false;
+  const rhythm=s.version===7&&s.supportVersion===1?supportState(s.tick,s.shouts[player]):null;
+  if(rhythm?(!rhythm.ready||t.rpm<=.24):t.shouted)return false;
   t.shouted = true;
-  t.boostUntil = s.time + 2;
+  t.boostUntil = s.time + (rhythm?SUPPORT_DURATION[rhythm.grade]:2);
   s.shouts[player].push(s.tick);
   s.events.push({
     type: "shout",

@@ -6,6 +6,7 @@ import{BalanceObservation,observationMarkdown}from'./balance-observation.ts';
 import{runModelInvestigation}from'./model-balance-investigation.ts';
 import{runMummyInvestigation,assertBoundaryRelease}from'./mummy-boundary.ts';
 import{runV2Balance}from'./v2-balance.ts';
+import{runSupportBalance}from'./support-balance.ts';
 const calibration = runSuite(256, 1);
 const validation = runSuite(1024, 20261112);
 const edges = runEdges();
@@ -51,6 +52,7 @@ console.log(
   ),
 );
 assertBalance(report);
+runSupportBalance();
 runV2Balance();
 runModelInvestigation();
 assertBoundaryRelease(runMummyInvestigation());

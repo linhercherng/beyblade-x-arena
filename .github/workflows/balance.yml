@@ -47,6 +47,7 @@ jobs:
           name: balance-report-${{ matrix.shard }}
           path: |
             artifacts/balance-check.json
+            artifacts/support-balance.json
             artifacts/balance-observation.json
             artifacts/balance-observation.md
             artifacts/v2-balance.json
