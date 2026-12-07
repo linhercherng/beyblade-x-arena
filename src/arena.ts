@@ -537,7 +537,8 @@ export class Arena {
       if(opposed&&!this.reduced){this.spinContactAt=this.time;this.hitRing.position.set(e.x,stadiumSurface(Math.hypot(e.x,e.z))+.09,e.z);(this.hitRing.material as THREE.MeshBasicMaterial).color.copy((this.traitRings[0].material as THREE.MeshBasicMaterial).color).lerp((this.traitRings[1].material as THREE.MeshBasicMaterial).color,.5);}
       const colors=this.models.map(g=>(g.userData.effects as BeyEffects).color);
       const profile = impactProfile(dashHit ? Math.max(10,e.strength*1.35) : e.strength);
-      if(!this.reduced)this.contactVfx.emit({time:this.time,x:e.x,z:e.z,strength:dashHit?Math.max(10,e.strength):e.strength,nx:contact?.nx??1,nz:contact?.nz??0,glance:contact?1-contact.headOn:0,color:colors[0],otherColor:colors[1]});
+      const height = this.impactHeight+stadiumSurface(Math.hypot(e.x,e.z))+.03;
+      if(!this.reduced)this.contactVfx.emit({time:this.time,x:e.x,z:e.z,height,strength:dashHit?Math.max(10,e.strength):e.strength,nx:contact?.nx??1,nz:contact?.nz??0,glance:contact?1-contact.headOn:0,color:colors[0],otherColor:colors[1]});
       if(contact){profile.gain*=contact.weight;profile.sparks=Math.max(2,Math.round(profile.sparks*contact.weight));profile.shake*=contact.headOn*contact.headOn;}
       if(opposed)this.spinContactPower=.65*Math.max(0,(profile.gain-.36)/1.14);
       if(dashHit) {
@@ -549,14 +550,13 @@ export class Arena {
         this.shake = profile.shake;
         this.shakeAge = 0;
       }
-      const height = this.impactHeight+stadiumSurface(Math.hypot(e.x,e.z))+.03;
       if (!this.reduced && profile.tier > 0) {
         const flare = this.impactFlashes.find(f => f.userData.life <= 0)
           ?? this.impactFlashes.reduce((a, b) => a.userData.life < b.userData.life ? a : b);
         flare.position.set(e.x, height, e.z);
         (flare.material as THREE.SpriteMaterial).color.set(lead?.color??(dashHit?"#d7faff":"#ffb044")).lerp(new THREE.Color("#ffffff"),.4);
         flare.userData.life = flare.userData.totalLife = .075 + profile.tier * .045;
-        flare.userData.size = .45 + profile.gain * 1.05;
+        flare.userData.size = .55 + profile.gain * 1.3;
       }
       const count = Math.min(360 - this.particles.length, this.reduced ? 8 : innerWidth < 700 ? 24 : 48, profile.sparks);
       for (let i = 0; i < count; i++) {
@@ -969,7 +969,7 @@ export class Arena {
           const dx=ribbonPath[(segment+1)*3]-ribbonPath[segment*3],dz=ribbonPath[(segment+1)*3+2]-ribbonPath[segment*3+2],len=Math.max(.001,Math.hypot(dx,dz));
           for(let v=0;v<6;v++){
             const point=segment+RIBBON_POINT[v],sign=RIBBON_SIDE[v],fade=(point/(ribbonPoints-1))**2;
-            const width=(.018+fade*(core?.055:departing?(battle!.result!.finish==='extreme'?.45:.24):layer?.16:.34)*fx.dash.width)*(layer?1:1+fx.dash.pulse*Math.sin(this.time*42-point*1.5))*intensity;
+            const width=(.018+fade*(core?.08:departing?(battle!.result!.finish==='extreme'?.45:.24):layer?.16:.48)*fx.dash.width)*(layer?1:1+fx.dash.pulse*Math.sin(this.time*42-point*1.5))*intensity;
             rp.setXYZ(vertex,ribbonPath[point*3]-dz/len*width*sign,ribbonPath[point*3+1],ribbonPath[point*3+2]+dx/len*width*sign);
             const white=core?.8:0;
             const mix=departing?.45:0,r=tint.r+(this.finishTint.r-tint.r)*mix,g=tint.g+(this.finishTint.g-tint.g)*mix,b=tint.b+(this.finishTint.b-tint.b)*mix;

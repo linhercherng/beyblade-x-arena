@@ -7,6 +7,7 @@ import { Sound } from "/src/audio.ts";
 import { BEYS } from "/src/catalog.ts";
 import { createBattle } from "/src/physics.ts";
 import * as THREE from 'three';
+import {stadiumSurface} from '/src/stadium-surface.ts';
 const arena = new Arena(), sound = new Sound(), profile=fixtureProfile(arena);
 arena.setBeys([BEYS[0],BEYS[11]]); arena.attach(document.querySelector("#stage"),"battle");
 const battle = createBattle(BEYS[0],BEYS[11],[{power:.9,lane:1,angle:0},{power:.9,lane:1,angle:0}],13);
@@ -60,13 +61,15 @@ window.presentationCase=(name)=>{
  else if(name==='advance')arena.draw(.08,battle);
  else if(name==='expire')arena.draw(.55,battle);
  const before=JSON.stringify(battle);arena.draw(0,battle);
+ const geometry=arena.contactVfx.mesh.geometry,p=geometry.getAttribute('position'),color=geometry.getAttribute('color');
+ const strikes=Array.from({length:Math.max(0,geometry.drawRange.count-864)},(_,i)=>{const index=864+i;return{x:p.getX(index),y:p.getY(index),z:p.getZ(index),r:color.getX(index),g:color.getY(index),b:color.getZ(index),a:color.getW(index)};});
  const bounds=arena.models.map(g=>{
   const b=new THREE.Box3().setFromObject(g,true),v=new THREE.Vector3();let x=0,y=0;
   for(const px of[b.min.x,b.max.x])for(const py of[b.min.y,b.max.y])for(const pz of[b.min.z,b.max.z]){v.set(px,py,pz).project(arena.camera);x=Math.max(x,Math.abs(v.x));y=Math.max(y,Math.abs(v.y));}
   return {x,y};
  });
  return {unchanged:before===JSON.stringify(battle),time:arena.time,bounds,
-  waves:arena.contactVfx.mesh.visible,waveVertices:arena.contactVfx.mesh.geometry.drawRange.count,contacts:arena.contactVfx.active,
+  waves:arena.contactVfx.mesh.visible,waveVertices:arena.contactVfx.mesh.geometry.drawRange.count,contacts:arena.contactVfx.active,strikes,contactHeight:arena.impactHeight+stadiumSurface(0)+.03,
   ribbons:arena.motionRibbons.map(m=>({visible:m.visible,count:m.geometry.drawRange.count,id:m.geometry.uuid})),
   waveId:arena.contactVfx.mesh.geometry.uuid,geometries:arena.renderer.info.memory.geometries,drawCalls:arena.renderer.info.render.calls};
 };

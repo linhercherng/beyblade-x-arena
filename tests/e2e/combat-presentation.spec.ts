@@ -7,10 +7,10 @@ test('交戰雙色波與速度帶有固定預算，暫停定格、清理與物�
  const moving=await sample(page,'motion');
  expect(moving.unchanged).toBe(true);expect(moving.ribbons.every((r:any)=>r.visible&&r.count>0&&r.count<=180)).toBe(true);
  await page.locator('#capture').click();await page.locator('#heavy').click();
- const hit=await sample(page);expect(hit.waves).toBe(true);expect(hit.waveVertices).toBe(864);
+ const hit=await sample(page);expect(hit.waves).toBe(true);expect(hit.waveVertices).toBe(1152);
  await page.waitForTimeout(150);const held=await sample(page);expect(held.time).toBe(hit.time);
  await page.locator('#rapid').click();const rapid=await sample(page);
- expect(rapid.contacts).toBeLessThanOrEqual(4);expect(rapid.waveVertices).toBeLessThanOrEqual(3456);
+ expect(rapid.contacts).toBeLessThanOrEqual(4);expect(rapid.waveVertices).toBeLessThanOrEqual(4608);
  expect(rapid.waveId).toBe(hit.waveId);expect(rapid.ribbons.map((r:any)=>r.id)).toEqual(hit.ribbons.map((r:any)=>r.id));
  expect(rapid.geometries).toBe(hit.geometries);
  expect((await sample(page,'expire')).waves).toBe(false);
@@ -33,4 +33,14 @@ test('減少動態時不顯示擴散波與速度帶',async({page})=>{
  await page.emulateMedia({reducedMotion:'reduce'});await page.goto(fixture);
  await sample(page,'motion');await page.locator('#capture').click();await page.locator('#heavy').click();
  const scene=await sample(page);expect(scene.waves).toBe(false);expect(scene.ribbons.every((r:any)=>!r.visible)).toBe(true);
+});
+
+test('碰撞斬擊光弧有立體高度與亮芯，暫停後保持原樣並隨事件退場',async({page})=>{
+ await page.goto(fixture);await page.locator('#capture').click();await page.locator('#heavy').click();
+ const hit=await sample(page);expect(hit.strikes).toHaveLength(288);expect(hit.unchanged).toBe(true);
+ expect(hit.strikes.some((p:any)=>p.y>hit.contactHeight+.5&&p.a>.1)).toBe(true);
+ expect(hit.strikes.some((p:any)=>p.r>.8&&p.g>.8&&p.b>.8&&p.a>.5)).toBe(true);
+ await page.waitForTimeout(100);expect((await sample(page)).strikes).toEqual(hit.strikes);
+ await page.screenshot({path:'artifacts/impact-cross-slash-v0500.png'});
+ const faded=await sample(page,'expire');expect(faded.strikes).toHaveLength(0);expect(faded.unchanged).toBe(true);
 });

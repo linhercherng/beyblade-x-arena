@@ -7,13 +7,13 @@ export function impactWave(age:number,strength:number,reduced=false){
  return {radius:.55+(1-Math.pow(1-u,2))*(1.5+power*3.8),
   opacity:reduced||age<0||power<1/14?0:Math.min(1,age/.018)*Math.pow(1-u,2)*(.38+power*.62)};
 }
-interface Contact {time:number;x:number;z:number;strength:number;nx:number;nz:number;glance:number;color:string;otherColor:string}
+interface Contact {time:number;x:number;z:number;height:number;strength:number;nx:number;nz:number;glance:number;color:string;otherColor:string}
 
 // One fixed batch keeps simultaneous contacts bounded, including replay seeks.
 export class ContactVfx {
  private contacts:Contact[]=[];
- private positions=new Float32Array(4*(2*64*6+16*6)*3);
- private colors=new Float32Array(4*(2*64*6+16*6)*4);
+ private positions=new Float32Array(4*(2*64*6+16*6+2*24*6)*3);
+ private colors=new Float32Array(4*(2*64*6+16*6+2*24*6)*4);
  private tint=new THREE.Color();
  mesh:THREE.Mesh;
  get active(){return this.contacts.length;}
@@ -26,7 +26,7 @@ export class ContactVfx {
   this.mesh.frustumCulled=false;this.mesh.visible=false;
  }
  emit(contact:Contact){
-  if(![contact.time,contact.x,contact.z,contact.strength,contact.nx,contact.nz,contact.glance].every(Number.isFinite))return;
+  if(![contact.time,contact.x,contact.z,contact.height,contact.strength,contact.nx,contact.nz,contact.glance].every(Number.isFinite))return;
   if(contact.strength<1)return;
   if(this.contacts.length===4)this.contacts.shift();
   this.contacts.push({...contact,strength:Math.min(14,contact.strength)});
@@ -39,7 +39,7 @@ export class ContactVfx {
    const age=time-c.time,wave=impactWave(age,c.strength),angle=Math.atan2(c.nz,c.nx),power=c.strength/14;
    for(let band=0;band<2;band++){
     this.tint.set(band?c.otherColor:c.color);
-    const radius=wave.radius*(band?.74:1),width=(.035+power*.18)*(1-age/.48);
+    const radius=wave.radius*(band?.74:1),width=(.045+power*.26)*(1-age/.48);
     const sweep=Math.PI*(c.glance>.5?.85:1.85),offset=angle+band*Math.PI;
     for(let s=0;s<64;s++){
      const a=offset-sweep/2+s/64*sweep,b=a+sweep/64;
@@ -60,9 +60,26 @@ export class ContactVfx {
      for(let v=0;v<6;v++){
       const tip=v===2||v>=4,side=v===1||v===3||v===4?1:-1;
       const r=wave.radius*(tip?1.25+.25*Math.sin(ray*7.13):.42),width=tip?.004:(.045+power*.055)*fade;
-      const x=c.x+dx*r-dz*width*side,z=c.z+dz*r+dx*width*side,white=tip?.15:.75;
+      const x=c.x+dx*r-dz*width*side,z=c.z+dz*r+dx*width*side,white=tip?0:.35;
       this.positions[vertex*3]=x;this.positions[vertex*3+1]=stadiumSurface(Math.hypot(x,z))+.045+rise*(tip?.75:.15);this.positions[vertex*3+2]=z;
-      this.colors[vertex*4]=this.tint.r+(1-this.tint.r)*white;this.colors[vertex*4+1]=this.tint.g+(1-this.tint.g)*white;this.colors[vertex*4+2]=this.tint.b+(1-this.tint.b)*white;this.colors[vertex*4+3]=fade*(tip?.45:.9);vertex++;
+      this.colors[vertex*4]=this.tint.r+(1-this.tint.r)*white;this.colors[vertex*4+1]=this.tint.g+(1-this.tint.g)*white;this.colors[vertex*4+2]=this.tint.b+(1-this.tint.b)*white;this.colors[vertex*4+3]=fade*(tip?.8:1);vertex++;
+     }
+    }
+   }
+   if(c.strength>=3.5&&age<.26){
+    const fade=Math.min(1,age/.018)*Math.pow(1-age/.26,1.5),radius=(.65+power*1.7)*(.65+age/.26*.5);
+    const arcs=c.strength>=6&&c.glance<=.5?2:1;
+    for(let slash=0;slash<arcs;slash++){
+     this.tint.set(slash?c.otherColor:c.color);
+     const direction=angle+(slash?-.55:.55)+c.glance*Math.PI/2,dx=Math.cos(direction),dz=Math.sin(direction);
+     for(let segment=0;segment<24;segment++)for(let v=0;v<6;v++){
+      const point=segment+(v===2||v>=4?1:0),outer=v===1||v===2||v===4;
+      const theta=-1.3+point/24*2.6,width=(.045+power*.16)*fade*Math.sin(point/24*Math.PI)**.6;
+      const r=radius+(outer?width:-width),travel=Math.sin(theta)*r;
+      const x=c.x+dx*travel,z=c.z+dz*travel;
+      this.positions[vertex*3]=x;this.positions[vertex*3+1]=Math.max(stadiumSurface(Math.hypot(x,z))+.055,c.height+(.35*Math.cos(theta)+(slash?-.32:.32)*Math.sin(theta))*r);this.positions[vertex*3+2]=z;
+      const white=outer?.05:.86;
+      this.colors[vertex*4]=this.tint.r+(1-this.tint.r)*white;this.colors[vertex*4+1]=this.tint.g+(1-this.tint.g)*white;this.colors[vertex*4+2]=this.tint.b+(1-this.tint.b)*white;this.colors[vertex*4+3]=fade*(outer?.7:.95);vertex++;
      }
     }
    }
