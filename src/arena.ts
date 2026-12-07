@@ -526,7 +526,7 @@ export class Arena {
     return THREE.MathUtils.clamp(((x-this.cameraFocus.x)*basis[0]+(z-this.cameraFocus.z)*basis[2])/3,-.8,.8);
   }
   private spinAngle(g:THREE.Group,source:number,finish=false){
-    const key=finish?'finishSpin':'bodySpin';return(g.userData[key]=spinPhase(source,g.userData[key])).angle;
+    const key=finish?'finishSpin':'bodySpin';return(g.userData[key]=spinPhase(source,g.userData.renderRpm??1,g.userData[key])).angle;
   }
   event(e: BattleEvent, battle?: Battle): boolean {
     const dashHit=battle ? this.hitPlayback.trigger(e,battle,this.time) : false;
@@ -857,6 +857,7 @@ export class Arena {
         const recoil={x:0,z:0};
         if(!this.reduced&&!battle!.result&&!opening)for(const h of this.contactHits){const r=contactRecoil(h.feedback,i,this.time-h.at);recoil.x+=r.x;recoil.z+=r.z;}
         const recoilScale=Math.min(1,.18/Math.max(.001,Math.hypot(recoil.x,recoil.z)));recoil.x*=recoilScale;recoil.z*=recoilScale;
+        if(!battle!.result)g.userData.renderRpm=pose.rpm;
         const rotation=this.spinAngle(g,-pose.rotation-(opening?.rotation??0));
         const grip=state&&latch>0?{x:state.x,z:state.z,weight:latch}:undefined;
         const resting=battle!.result?.finish==='spin'&&(battle!.result.winner===null||battle!.result.winner!==i);
@@ -865,7 +866,6 @@ export class Arena {
           currentLean.z+recoil.z+(opening?.height??0)*.025*(i?-1:1),
           rotation,dt,grip);
         if(grip&&state){state.x=grip.x;state.z=grip.z;}
-        if(!battle!.result)g.userData.renderRpm=pose.rpm;
         const ground=g.position.y;g.position.y+=opening?.height??0;
         if (opening && opening.pulse > 0) {
           const pulse = this.landingRings[i];

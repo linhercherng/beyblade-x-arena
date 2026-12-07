@@ -110,11 +110,12 @@ test("低速進動依旋轉相位緩移，停止及暫停時不自行高頻抖�
 
 test('視覺轉角在15至120fps均不反向，正常幀率加速且相同角度不漂移',()=>{
  for(const fps of [15,30,60,120])for(const sign of [-1,1]){
-  const phase=spinPhase(0);let previous=phase.angle;
+  const phase=spinPhase(0,.9);let previous=phase.angle;
   for(let frame=1;frame<=120;frame++){
-   spinPhase(sign*58.5*frame/fps,phase);const step=phase.angle-previous;
+   spinPhase(sign*58.5*frame/fps,.9,phase);const step=phase.angle-previous;
    assert.ok(step*sign>0&&Math.abs(step)<=2.90000001);if(fps>=60)assert.ok(Math.abs(step)>58.5/fps*2.5);
-   previous=phase.angle;spinPhase(phase.source,phase);assert.equal(phase.angle,previous);
+   previous=phase.angle;spinPhase(phase.source,.9,phase);assert.equal(phase.angle,previous);
   }
  }
+ const slow=spinPhase(0,.12);spinPhase(7.8*.25,.12,slow);assert.ok(slow.angle<1.2&&slow.angle>0);
 });
