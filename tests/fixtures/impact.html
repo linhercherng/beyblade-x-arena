@@ -46,7 +46,7 @@ function frame(time){
  requestAnimationFrame(frame);
 }
 window.impactMetrics=()=>({renderProfile:profile.info(),particles:arena.particles.length,shake:arena.shake,reduced:arena.reduced,
- streaks:arena.sparkStreaks?.geometry.drawRange.count??0, flashes:arena.impactFlashes?.filter(f=>f.material.opacity>0).length??0,
+ streaks:arena.sparkStreaks?.geometry.drawRange.count??0, flashes:arena.impactFlashes?.filter(f=>f.material.opacity>0).length??0,flashAxes:arena.impactFlashes.filter(f=>f.material.opacity>0).map(f=>f.scale.x/f.scale.y),
  duck:sound.musicDuck?.gain.value??1,music:sound.music?.gain.value??0,playing:sound.playing?.mode,
  peakSfx,musicAtPeak,peakMix,minDuck,quaternion:arena.camera.quaternion.toArray()});
 window.presentationCase=(name)=>{

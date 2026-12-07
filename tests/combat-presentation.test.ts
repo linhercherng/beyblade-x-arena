@@ -34,7 +34,7 @@ test('重擊衝擊波跨越盤心，尖芒有立體高度，極端強度不放�
  assert.ok(heavy.radius>2.6&&heavy.opacity>.5);
  assert.ok(impactWave(.3,14).radius>4.5&&heavy.radius>medium.radius*1.4);
  const fx=new ContactVfx(),contact={time:0,x:0,z:0,height:.45,strength:14,nx:1,nz:0,glance:0,color:'#278be8',otherColor:'#ff864a'};
- fx.emit(contact);fx.update(.06);assert.equal(fx.mesh.geometry.drawRange.count,1152);
+ fx.emit(contact);fx.update(.06);assert.equal(fx.mesh.geometry.drawRange.count,1440);
  const positions=fx.mesh.geometry.getAttribute('position');
  assert.ok(Array.from({length:96},(_,i)=>positions.getY(768+i)).some(y=>y>.12));
  const data=Array.from(positions.array);fx.clear();fx.emit({...contact,strength:1e200});fx.update(.06);
@@ -56,8 +56,8 @@ test('縱橫向交戰鏡位在保留HUD空間後仍包含兩顆模型完整外�
 test('攻擊斬弧沿碰撞方向立起，中擊單弧、重擊交叉弧，尾端不留亮線',()=>{
  const fx=new ContactVfx(),c={time:0,x:0,z:0,height:.45,strength:14,nx:1,nz:0,glance:0,color:'#278be8',otherColor:'#ff864a'};
  fx.emit(c);fx.update(.06);const g=fx.mesh.geometry,p=g.getAttribute('position'),color=g.getAttribute('color');
- assert.equal(g.drawRange.count,1152);
- const vertices=Array.from({length:288},(_,i)=>864+i);
+ assert.equal(g.drawRange.count,1440);
+ const vertices=Array.from({length:576},(_,i)=>864+i);
  assert.ok(vertices.some(i=>p.getY(i)>.95));
  assert.ok(vertices.some(i=>Math.hypot(p.getX(i),p.getZ(i))>1.5));
  assert.ok(vertices.some(i=>color.getX(i)>.8&&color.getY(i)>.8&&color.getZ(i)>.8&&color.getW(i)>.5));

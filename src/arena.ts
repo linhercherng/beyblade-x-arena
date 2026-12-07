@@ -16,6 +16,7 @@ import { BEYS,TYPE } from "./catalog.ts";
 import { beyModel, modelSpec } from "./bey-model.ts";
 import {
   interpolatePose,
+  spinPhase,
   spinLean,
   stopMotion,
   entryPose,
@@ -288,6 +289,7 @@ export class Arena {
     for (let i = 0; i < 4; i++) {
       const flare = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: "#ffb044", transparent: true, opacity: 0, depthWrite: false, toneMapped: false }));
       flare.userData.life = 0;
+      flare.userData.stretch=1;
       this.impactFlashes.push(flare);
       this.scene.add(flare);
     }
@@ -312,7 +314,7 @@ export class Arena {
       line.frustumCulled = false;
       this.scene.add(line);
       this.trails.push(line);
-      const auraGeometry=new THREE.BufferGeometry();auraGeometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(72*18),3).setUsage(THREE.DynamicDrawUsage));
+      const auraGeometry=new THREE.BufferGeometry();auraGeometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(108*18),3).setUsage(THREE.DynamicDrawUsage));
       const aura=new THREE.Mesh(auraGeometry,new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,toneMapped:false,side:THREE.DoubleSide}));aura.userData.centers=new Float32Array(72*6);
       aura.frustumCulled=false;aura.visible=false;this.scene.add(aura);this.traitRings.push(aura);
       const ribbonGeometry=new THREE.BufferGeometry();
@@ -468,7 +470,7 @@ export class Arena {
     this.finishRate=1;this.finishShock=this.finishZoom=0;this.finishLanded=false;
     this.hitPlayback.reset();this.hitRing.visible=false;
     (this.hitRing.material as THREE.MeshBasicMaterial).color.set("#b8f6ff");
-    this.models.forEach(g=>{g.userData.lean={x:0,z:0};delete g.userData.stop;delete g.userData.renderRpm;g.userData.contact.reset();g.userData.effectHitAt=-Infinity;(g.userData.parts as THREE.Group[]).forEach(p=>{p.position.set(0,0,0);p.rotation.set(0,0,0);});});
+    this.models.forEach(g=>{g.userData.lean={x:0,z:0};delete g.userData.stop;delete g.userData.renderRpm;delete g.userData.bodySpin;delete g.userData.finishSpin;g.userData.contact.reset();g.userData.effectHitAt=-Infinity;(g.userData.parts as THREE.Group[]).forEach(p=>{p.position.set(0,0,0);p.rotation.set(0,0,0);});});
     this.traitRings.forEach(r=>r.visible=false);
     this.trailPositions = [[], []];
     this.trailTimes = [[], []];
@@ -478,7 +480,7 @@ export class Arena {
     this.shake = 0;
     this.contactHits=[];
     this.spinContactPower=0;
-    this.impactFlashes.forEach(f => { f.userData.life = 0; (f.material as THREE.SpriteMaterial).opacity = 0; });
+    this.impactFlashes.forEach(f => { f.userData.life = 0;f.userData.stretch=1;(f.material as THREE.SpriteMaterial).rotation=0; (f.material as THREE.SpriteMaterial).opacity = 0; });
     this.finished = null;
     this.exitTrail.visible = false;
   }
@@ -523,6 +525,9 @@ export class Arena {
     const basis=this.camera.matrixWorld.elements;
     return THREE.MathUtils.clamp(((x-this.cameraFocus.x)*basis[0]+(z-this.cameraFocus.z)*basis[2])/3,-.8,.8);
   }
+  private spinAngle(g:THREE.Group,source:number,finish=false){
+    const key=finish?'finishSpin':'bodySpin';return(g.userData[key]=spinPhase(source,g.userData[key])).angle;
+  }
   event(e: BattleEvent, battle?: Battle): boolean {
     const dashHit=battle ? this.hitPlayback.trigger(e,battle,this.time) : false;
     if (e.type === "hit") {
@@ -551,12 +556,14 @@ export class Arena {
         this.shakeAge = 0;
       }
       if (!this.reduced && profile.tier > 0) {
-        const flare = this.impactFlashes.find(f => f.userData.life <= 0)
-          ?? this.impactFlashes.reduce((a, b) => a.userData.life < b.userData.life ? a : b);
+        const flares=[...this.impactFlashes].sort((a,b)=>a.userData.life-b.userData.life);
+        for(let beam=0;beam<(profile.tier===2?2:1);beam++){
+        const flare=flares[beam];
         flare.position.set(e.x, height, e.z);
-        (flare.material as THREE.SpriteMaterial).color.set(lead?.color??(dashHit?"#d7faff":"#ffb044")).lerp(new THREE.Color("#ffffff"),.4);
+        const mat=flare.material as THREE.SpriteMaterial;mat.color.set(profile.tier===2?colors[beam]:lead?.color??colors[0]).lerp(new THREE.Color("#ffffff"),.25);mat.rotation=profile.tier===2?(beam?-.55:.55):0;
         flare.userData.life = flare.userData.totalLife = .075 + profile.tier * .045;
-        flare.userData.size = .55 + profile.gain * 1.3;
+        flare.userData.size = .7 + profile.gain * 1.65;flare.userData.stretch=profile.tier===2?2.4:1;
+        }
       }
       const count = Math.min(360 - this.particles.length, this.reduced ? 8 : innerWidth < 700 ? 24 : 48, profile.sparks);
       for (let i = 0; i < count; i++) {
@@ -588,6 +595,7 @@ export class Arena {
       const x=nx*4.13,z=nz*4.13;
       if(!this.reduced) {
         const flare=this.impactFlashes.find(f=>f.userData.life<=0)??this.impactFlashes[0];
+        flare.userData.stretch=1;(flare.material as THREE.SpriteMaterial).rotation=0;
         (flare.material as THREE.SpriteMaterial).color.copy((this.traitRings[e.player].material as THREE.MeshBasicMaterial).color);
         flare.position.set(x,.51,z);flare.userData.life=flare.userData.totalLife=.16;flare.userData.size=1.1;
       }
@@ -601,6 +609,7 @@ export class Arena {
   }
   finish(b: Battle) {
     if (!b.result) return 1;
+    this.models.forEach(g=>delete g.userData.finishSpin);
     const chained=this.hitPlayback.handoff(b,this.time,this.reduced),hit=this.hitPlayback.sample(this.time,this.reduced);
     const drama=finishDrama(b.result.winner===null?'draw':b.result.finish,0,this.reduced);
     this.finishRate=chained?Math.max(.35,Math.min(drama.rate,.6,hit.scale)):drama.rate;
@@ -638,7 +647,7 @@ export class Arena {
       if ((result.finish === "over" || result.finish === "extreme") && result.winner !== null) {
         const positions = this.exitTrail.geometry.getAttribute("position") as THREE.BufferAttribute;
         const g=this.models[index],lean=g.userData.lean;
-        (g.userData.contact as BowlContact).place(top.x,top.z,lean?.x??0,lean?.z??0,-top.rotation,0);
+        (g.userData.contact as BowlContact).place(top.x,top.z,lean?.x??0,lean?.z??0,this.spinAngle(g,-top.rotation),0);
         const origin = {x:top.x, y:g.position.y, z:top.z},fx=this.models[index].userData.effects as BeyEffects;
         const colors=this.exitTrail.geometry.getAttribute('color') as THREE.BufferAttribute,own=(this.traitRings[index].material as THREE.MeshBasicMaterial).color,end=this.finishTint;
         for (let i=0; i<18; i++) {
@@ -824,7 +833,7 @@ export class Arena {
       this.traitRings[i].visible=false;
       this.friction[i]=frictionFrame(1,0,0,i);
       if (t) {
-        const pose = poses![i], rotation=-pose.rotation, spin=t.bey.spin==="L"?1:-1,
+        const pose = poses![i], spin=t.bey.spin==="L"?1:-1,
           lean = spinLean(pose.tilt, pose.rotation, i,pose.rpm);
         if(pose.axisX!==undefined){lean.x+=(pose.axisZ??0)*.65;lean.z-=pose.axisX*.65;}
         const state=this.dashStates[i],dash=dashVisual(state?this.time-state.at:Infinity,this.reduced);
@@ -848,12 +857,13 @@ export class Arena {
         const recoil={x:0,z:0};
         if(!this.reduced&&!battle!.result&&!opening)for(const h of this.contactHits){const r=contactRecoil(h.feedback,i,this.time-h.at);recoil.x+=r.x;recoil.z+=r.z;}
         const recoilScale=Math.min(1,.18/Math.max(.001,Math.hypot(recoil.x,recoil.z)));recoil.x*=recoilScale;recoil.z*=recoilScale;
+        const rotation=this.spinAngle(g,-pose.rotation-(opening?.rotation??0));
         const grip=state&&latch>0?{x:state.x,z:state.z,weight:latch}:undefined;
         const resting=battle!.result?.finish==='spin'&&(battle!.result.winner===null||battle!.result.winner!==i);
         // Three.js 正 Y 角從上方看為逆時針，顯示角與物理圈數反號。
         if(!resting)contact.place(pose.x,pose.z,currentLean.x+recoil.x,
           currentLean.z+recoil.z+(opening?.height??0)*.025*(i?-1:1),
-          rotation-(opening?.rotation??0),dt,grip);
+          rotation,dt,grip);
         if(grip&&state){state.x=grip.x;state.z=grip.z;}
         if(!battle!.result)g.userData.renderRpm=pose.rpm;
         const ground=g.position.y;g.position.y+=opening?.height??0;
@@ -894,16 +904,16 @@ export class Arena {
               g.userData.stop={from,to:new THREE.Quaternion().setFromUnitVectors(up,side).multiply(from),axis,rpm:g.userData.renderRpm??pose.rpm};
             }
             const rest=g.userData.stop,motion=stopMotion(elapsed,rest.rpm,this.reduced);
-            this.stopQuaternion.copy(rest.from).slerp(rest.to,motion.fall);this.stopRoll.setFromAxisAngle(rest.axis,motion.rock);this.stopQuaternion.premultiply(this.stopRoll);this.stopRoll.setFromAxisAngle(this.floorUp,spin*motion.spin);this.stopQuaternion.multiply(this.stopRoll);
+            this.stopQuaternion.copy(rest.from).slerp(rest.to,motion.fall);this.stopRoll.setFromAxisAngle(rest.axis,motion.rock);this.stopQuaternion.premultiply(this.stopRoll);this.stopRoll.setFromAxisAngle(this.floorUp,this.spinAngle(g,spin*motion.spin,true));this.stopQuaternion.multiply(this.stopRoll);
             contact.rest(pose.x,pose.z,this.stopQuaternion);
           } else if (loser) {
             const flight = exitPose(result.finish as "over" | "extreme", elapsed, {x:pose.x,y:ground,z:pose.z}, this.reduced);
             g.position.set(flight.x, flight.y, flight.z);
             g.rotation.z = flight.tilt+finishAccent(g.userData.effects,result.finish,elapsed,this.reduced).angle*.18;
-            g.rotateY(this.reduced ? 0 : spin*Math.min(elapsed,.95)*13);
+            g.rotateY(this.reduced ? 0 : this.spinAngle(g,spin*Math.min(elapsed,.95)*13,true));
             keepAboveFloor(g, .105, this.finishBounds);
           } else if (!this.reduced) {
-            g.rotateY(spin*(result.finish==='spin'?Math.min(20,pose.rpm*65):20)*(1-Math.exp(-elapsed*1.4))/1.4);
+            g.rotateY(this.spinAngle(g,spin*(result.finish==='spin'?Math.min(20,pose.rpm*65):20)*(1-Math.exp(-elapsed*1.4))/1.4,true));
           }
           if (result.winner !== null) {
             const pulse = this.landingRings[i], mat = pulse.material as THREE.MeshBasicMaterial;
@@ -928,16 +938,21 @@ export class Arena {
         if(aura.visible){
           const positions=aura.geometry.getAttribute('position') as THREE.BufferAttribute;
           const centers=aura.userData.centers as Float32Array;effectVertices(fx,style,this.time,Math.max(hit,terminal?.glow??0),centers,drive);
-          const width=.006+hit*.012+drive*.008;
+          const width=.006+hit*.025+drive*.018+Math.max(0,pose.rpm-.2)*.05;
           for(let segment=0;segment<72;segment++)for(let v=0;v<6;v++){
             const end=RIBBON_POINT[v],side=RIBBON_SIDE[v],at=segment*6+end*3,x=centers[at],z=centers[at+2],r=Math.max(.01,Math.hypot(x,z));
             positions.setXYZ(segment*6+v,x+x/r*width*side,centers[at+1],z+z/r*width*side);
           }
-          aura.geometry.setDrawRange(0,72*6);positions.needsUpdate=true;
+          const blur=battle!.result?0:Math.max(0,pose.rpm-.25)*.1;
+          if(blur>.001)for(let segment=0;segment<36;segment++)for(let v=0;v<6;v++){
+            const point=segment+RIBBON_POINT[v],radius=fx.radius+RIBBON_SIDE[v]*blur,angle=point/36*Math.PI*2;
+            positions.setXYZ(432+segment*6+v,Math.cos(angle)*radius,.005,Math.sin(angle)*radius);
+          }
+          aura.geometry.setDrawRange(0,432+(blur>.001?216:0));positions.needsUpdate=true;
           if(battle!.result?.finish==='burst'&&(battle!.result.winner===null||battle!.result.winner!==i)){const blade=(g.userData.parts as THREE.Group[])[0];blade.getWorldPosition(aura.position);blade.getWorldQuaternion(aura.quaternion);}
           else{aura.position.copy(g.position);aura.quaternion.copy(g.quaternion);}
           aura.scale.setScalar(modelScale);aura.translateY(g.userData.effectHeight*modelScale);
-          (aura.material as THREE.MeshBasicMaterial).opacity=Math.min(.82,(style==='attack'?.08+speed*.035:style==='stamina'?.08+pose.rpm*.18:.035)+hit*.7+drive*.22)*(terminal?.glow??1);
+          (aura.material as THREE.MeshBasicMaterial).opacity=Math.min(.95,(style==='attack'?.08+speed*.035:style==='stamina'?.08+pose.rpm*.18:.035)+hit*.85+drive*.3+pose.rpm*.12)*(terminal?.glow??1);
         }
         const path = this.trailPositions[i];
         const times=this.trailTimes[i];
@@ -969,7 +984,7 @@ export class Arena {
           const dx=ribbonPath[(segment+1)*3]-ribbonPath[segment*3],dz=ribbonPath[(segment+1)*3+2]-ribbonPath[segment*3+2],len=Math.max(.001,Math.hypot(dx,dz));
           for(let v=0;v<6;v++){
             const point=segment+RIBBON_POINT[v],sign=RIBBON_SIDE[v],fade=(point/(ribbonPoints-1))**2;
-            const width=(.018+fade*(core?.08:departing?(battle!.result!.finish==='extreme'?.45:.24):layer?.16:.48)*fx.dash.width)*(layer?1:1+fx.dash.pulse*Math.sin(this.time*42-point*1.5))*intensity;
+            const width=(.018+fade*(core?.11:departing?(battle!.result!.finish==='extreme'?.45:.24):layer?.22:.7)*fx.dash.width)*(layer?1:1+fx.dash.pulse*Math.sin(this.time*42-point*1.5))*intensity;
             rp.setXYZ(vertex,ribbonPath[point*3]-dz/len*width*sign,ribbonPath[point*3+1],ribbonPath[point*3+2]+dx/len*width*sign);
             const white=core?.8:0;
             const mix=departing?.45:0,r=tint.r+(this.finishTint.r-tint.r)*mix,g=tint.g+(this.finishTint.g-tint.g)*mix,b=tint.b+(this.finishTint.b-tint.b)*mix;
@@ -987,10 +1002,7 @@ export class Arena {
           inspecting ? 0.04 : stadiumSurface(r)+.23,
           Math.sin(a) * r,
         );
-        g.rotation.y = inspecting
-          ? 0
-          : this.time * 16 * (g.userData.spin==="L"?1:-1) + this.angle;
-        g.rotation.z = 0;
+        g.rotation.set(0,inspecting?0:this.time*16*(g.userData.spin==="L"?1:-1)+this.angle,0);
         (g.userData.parts as THREE.Group[]).forEach((p, j) => {
           const linked = (g.userData.partLinks as number[])[j];
           p.position.set(
@@ -1023,13 +1035,13 @@ export class Arena {
       col.setXYZ(i, p.color.r * fade, p.color.g * fade, p.color.b * fade);
       streakColors.setXYZ(i*2,p.color.r*fade,p.color.g*fade,p.color.b*fade);streakColors.setXYZ(i*2+1,p.color.r*fade*.5,p.color.g*fade*.5,p.color.b*fade*.5);
       streak.setXYZ(i * 2, p.p.x, p.p.y, p.p.z);
-      streak.setXYZ(i * 2 + 1, p.p.x - p.v.x * .045 * fade, p.p.y - p.v.y * .045 * fade, p.p.z - p.v.z * .045 * fade);
+      streak.setXYZ(i * 2 + 1, p.p.x - p.v.x * .085 * fade, p.p.y - p.v.y * .085 * fade, p.p.z - p.v.z * .085 * fade);
     }
     this.impactFlashes.forEach(flare => {
       flare.userData.life = Math.max(0, flare.userData.life - dt);
       const fade = flare.userData.life / (flare.userData.totalLife || 1);
       (flare.material as THREE.SpriteMaterial).opacity = this.reduced ? 0 : fade * .7;
-      flare.scale.setScalar(flare.userData.size * (1 + (1 - fade) * .5) || 0);
+      const size=flare.userData.size*(1+(1-fade)*.5)||0,stretch=flare.userData.stretch??1;flare.scale.set(size*stretch,size/stretch,1);
     });
     if(battle?.result&&battle.result.winner!==null&&drama.landingAt>0&&!this.finishLanded&&finishElapsed>=drama.landingAt){
       this.finishLanded=true;
@@ -1053,7 +1065,7 @@ export class Arena {
         if(kind==='burst')this.placeFloorRing(this.hitRing,g.position.x,g.position.z);
         else{this.hitRing.position.set(g.position.x,.115,g.position.z);this.hitRing.quaternion.copy(this.ringRotation);}
         const flare=this.impactFlashes.find(f=>f.userData.life<=0);
-        if(flare){flare.position.copy(this.hitRing.position);flare.position.y+=.18;flare.userData.life=flare.userData.totalLife=.14;flare.userData.size=kind==='extreme'?2.1:1.25;flare.scale.setScalar(flare.userData.size);const mat=flare.material as THREE.SpriteMaterial;mat.color.copy(this.finishTint);mat.opacity=.7;}
+        if(flare){flare.position.copy(this.hitRing.position);flare.position.y+=.18;flare.userData.life=flare.userData.totalLife=.14;flare.userData.size=kind==='extreme'?2.1:1.25;flare.userData.stretch=1;flare.scale.setScalar(flare.userData.size);const mat=flare.material as THREE.SpriteMaterial;mat.rotation=0;mat.color.copy(this.finishTint);mat.opacity=.7;}
       }
     }
     this.particleGeometry.setDrawRange(0, this.particles.length);

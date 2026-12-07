@@ -1,4 +1,9 @@
 import type { Battle, Top } from "./physics.ts";
+export function spinPhase(source:number,previous?:{source:number;angle:number}){
+ if(!previous)return{source,angle:source*2.6};
+ // Keep each visible step below half a turn so low frame rates do not reverse spin.
+ previous.angle+=Math.max(-2.9,Math.min(2.9,(source-previous.source)*2.6));previous.source=source;return previous;
+}
 
 export type TopPose = Pick<Top, "x" | "z" | "rotation" | "rpm" | "tilt" | "axisX" | "axisZ">;
 export function capturePoses(battle: Battle, reuse: TopPose[] = []): TopPose[] {

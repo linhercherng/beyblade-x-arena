@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  spinPhase,
   interpolatePose,
   spinLean,
   entryPose,
@@ -104,4 +105,16 @@ test("低速進動依旋轉相位緩移，停止及暫停時不自行高頻抖�
   assert.ok(Math.hypot(a.x - b.x, a.z - b.z) < 0.002);
   assert.deepEqual(spinLean(0.8, 2, 0), a);
   assert.deepEqual(spinLean(0, 15, 1), { x: 0, z: 0 });
+});
+
+
+test('視覺轉角在15至120fps均不反向，正常幀率加速且相同角度不漂移',()=>{
+ for(const fps of [15,30,60,120])for(const sign of [-1,1]){
+  const phase=spinPhase(0);let previous=phase.angle;
+  for(let frame=1;frame<=120;frame++){
+   spinPhase(sign*58.5*frame/fps,phase);const step=phase.angle-previous;
+   assert.ok(step*sign>0&&Math.abs(step)<=2.90000001);if(fps>=60)assert.ok(Math.abs(step)>58.5/fps*2.5);
+   previous=phase.angle;spinPhase(phase.source,phase);assert.equal(phase.angle,previous);
+  }
+ }
 });

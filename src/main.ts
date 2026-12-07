@@ -323,11 +323,14 @@ function lineup(player: number, editable = false) {
     })
     .join("")}</div>`;
 }
-function renderTeam() {
+function renderTeam(keepPosition=false) {
+  const position=keepPosition?[scrollX,scrollY]:null,active=document.activeElement;
+  const selector=keepPosition&&active instanceof HTMLButtonElement?[...active.attributes].filter(a=>a.name.startsWith('data-')).map(a=>`[${a.name}="${CSS.escape(a.value)}"]`).join(''):'';
   screen = "team";
   shell(
     `${title("BUILD YOUR DECK", `${teamPlayer === 0 ? "1P" : "2P"}，你的三顆王牌。`, "點選三顆不同戰刃，並以箭頭調整出場順序。", btn("快速組隊 ↗", "quick", "secondary"))}<div class="team-layout"><section>${filters()}<div id="catalog-list">${cards()}</div></section><aside class="team-panel panel"><div class="section-index">YOUR LINEUP <span>${teams[teamPlayer].length} / 3</span></div><h2>${teamPlayer === 0 ? "1P" : "2P"} 出場順序</h2><p class="muted">順序公開後即鎖定</p>${btn("⚄ 隨機選陀螺", "random-team", "secondary", 'aria-label="隨機選擇三顆不同戰刃"')}${lineup(teamPlayer, true)}<div class="team-advice">↗ 攻擊剋持久 · 持久剋防禦 · 防禦剋攻擊<br>相性來自物理表現，沒有額外傷害倍率。</div>${btn("確認隊伍 →", "confirm-team", "primary", teams[teamPlayer].length !== 3 ? "disabled" : "")}</aside></div>`,
   );
+  if(position){if(selector)document.querySelector<HTMLButtonElement>(`#main button${selector}`)?.focus({preventScroll:true});window.scrollTo(position[0],position[1]);}
 }
 function confirmTeam() {
   if (teams[teamPlayer].length !== 3) return;
@@ -956,12 +959,12 @@ app.addEventListener("click", (e) => {
       teams[teamPlayer] = ["attack", "defense", "stamina"].map((t) =>
         BEYS.find((b) => b.type === t)!,
       );
-      renderTeam();
+      renderTeam(true);
       break;
     case "random-team":
       if(screen!=="team")break;
       teams[teamPlayer]=randomTeam(crypto.getRandomValues(new Uint32Array(1))[0]);
-      renderTeam();
+      renderTeam(true);
       break;
     case "select": {
       const b = getBey(target.dataset.id!),
@@ -969,7 +972,7 @@ app.addEventListener("click", (e) => {
         i = t.findIndex((v) => v.id === b.id);
       if (i >= 0) t.splice(i, 1);
       else if (t.length < 3 && !t.some((v) => v.blade === b.blade)) t.push(b);
-      renderTeam();
+      renderTeam(true);
       break;
     }
     case "move": {
@@ -977,7 +980,7 @@ app.addEventListener("click", (e) => {
         j = i + Number(target.dataset.direction),
         t = teams[teamPlayer];
       if (j >= 0 && j < t.length) [t[i], t[j]] = [t[j], t[i]];
-      renderTeam();
+      renderTeam(true);
       break;
     }
     case "confirm-team":

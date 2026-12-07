@@ -11,6 +11,7 @@ test("碰撞有亮芯、拖尾與短震動，密集事件有上限，暫停凍�
   await expect.poll(async () => (await metrics(page)).streaks).toBeGreaterThan(0);
   const frozen = await metrics(page);
   expect(frozen.flashes).toBeGreaterThan(0);
+  expect(frozen.flashAxes).toHaveLength(2);expect(frozen.flashAxes.every((r:number)=>r>3)).toBe(true);
   await page.screenshot({ path: "artifacts/impact-v070.png" });
   await page.waitForTimeout(150);
   expect((await metrics(page)).quaternion).toEqual(frozen.quaternion);

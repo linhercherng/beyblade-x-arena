@@ -12,8 +12,8 @@ interface Contact {time:number;x:number;z:number;height:number;strength:number;n
 // One fixed batch keeps simultaneous contacts bounded, including replay seeks.
 export class ContactVfx {
  private contacts:Contact[]=[];
- private positions=new Float32Array(4*(2*64*6+16*6+2*24*6)*3);
- private colors=new Float32Array(4*(2*64*6+16*6+2*24*6)*4);
+ private positions=new Float32Array(4*(2*64*6+16*6+4*24*6)*3);
+ private colors=new Float32Array(4*(2*64*6+16*6+4*24*6)*4);
  private tint=new THREE.Color();
  mesh:THREE.Mesh;
  get active(){return this.contacts.length;}
@@ -59,7 +59,7 @@ export class ContactVfx {
      const a=angle+ray*Math.PI/8+.12*Math.sin(ray*2.4),dx=Math.cos(a),dz=Math.sin(a);
      for(let v=0;v<6;v++){
       const tip=v===2||v>=4,side=v===1||v===3||v===4?1:-1;
-      const r=wave.radius*(tip?1.25+.25*Math.sin(ray*7.13):.42),width=tip?.004:(.045+power*.055)*fade;
+      const r=wave.radius*(tip?2.05+.35*Math.sin(ray*7.13):.3),width=tip?.004:(.07+power*.1)*fade;
       const x=c.x+dx*r-dz*width*side,z=c.z+dz*r+dx*width*side,white=tip?0:.35;
       this.positions[vertex*3]=x;this.positions[vertex*3+1]=stadiumSurface(Math.hypot(x,z))+.045+rise*(tip?.75:.15);this.positions[vertex*3+2]=z;
       this.colors[vertex*4]=this.tint.r+(1-this.tint.r)*white;this.colors[vertex*4+1]=this.tint.g+(1-this.tint.g)*white;this.colors[vertex*4+2]=this.tint.b+(1-this.tint.b)*white;this.colors[vertex*4+3]=fade*(tip?.8:1);vertex++;
@@ -67,17 +67,17 @@ export class ContactVfx {
     }
    }
    if(c.strength>=3.5&&age<.26){
-    const fade=Math.min(1,age/.018)*Math.pow(1-age/.26,1.5),radius=(.65+power*1.7)*(.65+age/.26*.5);
-    const arcs=c.strength>=6&&c.glance<=.5?2:1;
+    const fade=Math.min(1,age/.018)*Math.pow(1-age/.26,1.5),radius=(.9+power*2.2)*(.65+age/.26*.5);
+    const arcs=c.strength>=6&&c.glance<=.5?4:1;
     for(let slash=0;slash<arcs;slash++){
-     this.tint.set(slash?c.otherColor:c.color);
-     const direction=angle+(slash?-.55:.55)+c.glance*Math.PI/2,dx=Math.cos(direction),dz=Math.sin(direction);
+     this.tint.set(slash%2?c.otherColor:c.color);
+     const direction=angle+(slash%2?-1:1)*(slash<2?.55:1.1)+c.glance*Math.PI/2,dx=Math.cos(direction),dz=Math.sin(direction);
      for(let segment=0;segment<24;segment++)for(let v=0;v<6;v++){
       const point=segment+(v===2||v>=4?1:0),outer=v===1||v===2||v===4;
-      const theta=-1.3+point/24*2.6,width=(.045+power*.16)*fade*Math.sin(point/24*Math.PI)**.6;
+      const theta=-1.3+point/24*2.6,width=(.06+power*.25)*fade*Math.sin(point/24*Math.PI)**.6;
       const r=radius+(outer?width:-width),travel=Math.sin(theta)*r;
       const x=c.x+dx*travel,z=c.z+dz*travel;
-      this.positions[vertex*3]=x;this.positions[vertex*3+1]=Math.max(stadiumSurface(Math.hypot(x,z))+.055,c.height+(.35*Math.cos(theta)+(slash?-.32:.32)*Math.sin(theta))*r);this.positions[vertex*3+2]=z;
+      this.positions[vertex*3]=x;this.positions[vertex*3+1]=Math.max(stadiumSurface(Math.hypot(x,z))+.055,c.height+(.35*Math.cos(theta)+(slash%2?-.32:.32)*Math.sin(theta))*r);this.positions[vertex*3+2]=z;
       const white=outer?.05:.86;
       this.colors[vertex*4]=this.tint.r+(1-this.tint.r)*white;this.colors[vertex*4+1]=this.tint.g+(1-this.tint.g)*white;this.colors[vertex*4+2]=this.tint.b+(1-this.tint.b)*white;this.colors[vertex*4+3]=fade*(outer?.7:.95);vertex++;
      }

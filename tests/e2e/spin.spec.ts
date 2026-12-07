@@ -2,10 +2,12 @@ import{test,expect}from'@playwright/test';
 const delta=(a:number,b:number)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
 test('真實3D模型由頂視投影確認右順時針、左逆時針，開場及勝者旋向一致',async({page})=>{
  await page.goto('/tests/fixtures/spin-direction.html');const metrics=()=>page.evaluate(()=>(window as any).spinMetrics());
- for(const mode of ['live','opening','home','winner-0','winner-1']){
+ for(const mode of ['live','fast','opening','home','winner-0','winner-1']){
   await page.locator('#'+mode).click();const before=await metrics();await page.locator('#step').click();const after=await metrics();expect(after.stable).toBe(true);
-  if(mode!=='winner-1')expect(delta(before.angles[0],after.angles[0])).toBeLessThan(0);
-  if(mode!=='winner-0')expect(delta(before.angles[1],after.angles[1])).toBeGreaterThan(0);
+  if(mode!=='winner-1')expect(delta(before.angles[0],after.angles[0]),mode+' right').toBeLessThan(0);
+  if(mode!=='winner-0')expect(delta(before.angles[1],after.angles[1]),mode+' left').toBeGreaterThan(0);
+  if(mode==='fast'){expect(after.ringCounts).toEqual([648,648]);await page.locator('#slow').click();const slow=await metrics();expect(delta(after.angles[0],slow.angles[0])).toBeLessThan(0);expect(delta(after.angles[1],slow.angles[1])).toBeGreaterThan(0);}
+  if(mode==='live')for(const p of [0,1]){expect(Math.abs(delta(before.angles[p],after.angles[p]))).toBeGreaterThan(.2);expect(Math.abs(delta(before.angles[p],after.angles[p]))).toBeLessThan(.4);}
  }
 });
 for(const mobile of [false,true])test(`${mobile?'手機':'桌機'}對戰名牌顯示左／右迴旋與原廠核對標示且不溢出`,async({page})=>{
