@@ -6,7 +6,7 @@ import{frictionFrame,type FrictionFrame}from'./friction.ts';
 import{beyEffects,effectMode,effectVertices,hitBey,collisionAccent,finishAccent,type BeyEffects}from"./bey-effects.ts";
 import { impactProfile, impactShake, contactFeedback, contactRecoil } from "./impact.ts";
 import { dashVisual, hasRail, railLatch } from "./dash.ts";
-import { DashHitPlayback, hitZoomFactor } from "./dash-hit.ts";
+import { DashHitPlayback, dashContactPlayer, hitZoomFactor } from "./dash-hit.ts";
 import { ContactVfx } from './combat-vfx.ts';
 import { combatFrame, combatDistance, combatTurn } from './combat-camera.ts';
 import { exitPose, burstPose, finishPlayback, finishDrama, FINISH_COLORS } from "./finish.ts";
@@ -176,6 +176,8 @@ export class Arena {
   finishTime = 0;
   private finishLanded=false;
   private finishTint=new THREE.Color();
+  private finishDashPlayer:0|1|null=null;
+  private finishDashTint=new THREE.Color();
   finishRate = 1;
   finishShock = 0;
   finishZoom = 0;
@@ -467,7 +469,7 @@ export class Arena {
     this.friction=this.friction.map((_,i)=>frictionFrame(1,0,0,i));
     this.launchAt=-Infinity;this.spinContactAt=-Infinity;this.renderer.domElement.dataset.spinContact="none";
     this.highlightImpactActive=false;
-    this.finishRate=1;this.finishShock=this.finishZoom=0;this.finishLanded=false;
+    this.finishRate=1;this.finishShock=this.finishZoom=0;this.finishLanded=false;this.finishDashPlayer=null;
     this.hitPlayback.reset();this.hitRing.visible=false;
     (this.hitRing.material as THREE.MeshBasicMaterial).color.set("#b8f6ff");
     this.models.forEach(g=>{g.userData.lean={x:0,z:0};delete g.userData.stop;delete g.userData.renderRpm;delete g.userData.bodySpin;delete g.userData.finishSpin;g.userData.contact.reset();g.userData.effectHitAt=-Infinity;(g.userData.parts as THREE.Group[]).forEach(p=>{p.position.set(0,0,0);p.rotation.set(0,0,0);});});
@@ -517,7 +519,8 @@ export class Arena {
   }
   showHighlightFinish(b:Battle) {
     // The replay clock already runs at 0.55x; avoid compounding its audio rate.
-    this.highlightShot="finish";this.finish(b);this.finishRate=1;this.frameHighlight(b);
+    this.highlightShot="finish";this.finish(b);this.finishRate=1;
+    if(this.finishDashPlayer===null)this.frameHighlight(b);
   }
   endHighlight() {this.highlightShot=null;this.resetEffects();}
   soundPan(x:number,z:number) {
@@ -528,8 +531,9 @@ export class Arena {
   private spinAngle(g:THREE.Group,source:number,finish=false){
     const key=finish?'finishSpin':'bodySpin';return(g.userData[key]=spinPhase(source,g.userData.renderRpm??1,g.userData[key])).angle;
   }
-  event(e: BattleEvent, battle?: Battle): boolean {
-    const dashHit=battle ? this.hitPlayback.trigger(e,battle,this.time) : false;
+  event(e: BattleEvent, battle?: Battle, dashPlayer=dashContactPlayer(e,battle)): boolean {
+    const dashHit=battle ? this.hitPlayback.trigger(e,battle,this.time,dashPlayer) : false;
+    const dashStrike=dashPlayer!==null;
     if (e.type === "hit") {
       const contact=contactFeedback(e,battle);
       if(contact){this.contactHits=this.contactHits.filter(h=>this.time-h.at<.45).slice(-7);this.contactHits.push({at:this.time,feedback:contact});}
@@ -541,12 +545,12 @@ export class Arena {
       this.renderer.domElement.dataset.spinContact=opposed?'opposed':'matched';
       if(opposed&&!this.reduced){this.spinContactAt=this.time;this.hitRing.position.set(e.x,stadiumSurface(Math.hypot(e.x,e.z))+.09,e.z);(this.hitRing.material as THREE.MeshBasicMaterial).color.copy((this.traitRings[0].material as THREE.MeshBasicMaterial).color).lerp((this.traitRings[1].material as THREE.MeshBasicMaterial).color,.5);}
       const colors=this.models.map(g=>(g.userData.effects as BeyEffects).color);
-      const profile = impactProfile(dashHit ? Math.max(10,e.strength*1.35) : e.strength);
+      const profile = impactProfile(dashStrike ? Math.max(10,e.strength*1.35) : e.strength);
       const height = this.impactHeight+stadiumSurface(Math.hypot(e.x,e.z))+.03;
-      if(!this.reduced)this.contactVfx.emit({time:this.time,x:e.x,z:e.z,height,strength:dashHit?Math.max(10,e.strength):e.strength,nx:contact?.nx??1,nz:contact?.nz??0,glance:contact?1-contact.headOn:0,color:colors[0],otherColor:colors[1]});
+      if(!this.reduced)this.contactVfx.emit({time:this.time,x:e.x,z:e.z,height,strength:dashStrike?Math.max(10,e.strength):e.strength,nx:contact?.nx??1,nz:contact?.nz??0,glance:contact?1-contact.headOn:0,color:colors[0],otherColor:colors[1],dash:dashStrike});
       if(contact){profile.gain*=contact.weight;profile.sparks=Math.max(2,Math.round(profile.sparks*contact.weight));profile.shake*=contact.headOn*contact.headOn;}
       if(opposed)this.spinContactPower=.65*Math.max(0,(profile.gain-.36)/1.14);
-      if(dashHit) {
+      if(dashStrike) {
         profile.shake*=1.5;
         this.hitRing.position.set(e.x,stadiumSurface(Math.hypot(e.x,e.z))+.09,e.z);
       }
@@ -610,10 +614,12 @@ export class Arena {
   finish(b: Battle) {
     if (!b.result) return 1;
     this.models.forEach(g=>delete g.userData.finishSpin);
-    const chained=this.hitPlayback.handoff(b,this.time,this.reduced),hit=this.hitPlayback.sample(this.time,this.reduced);
+    const contact=this.hitPlayback.handoff(b,this.time,this.reduced)?this.hitPlayback.contact:null;
+    const hit=this.hitPlayback.sample(this.time,this.reduced);
     const drama=finishDrama(b.result.winner===null?'draw':b.result.finish,0,this.reduced);
-    this.finishRate=chained?Math.max(.35,Math.min(drama.rate,.6,hit.scale)):drama.rate;
-    this.finishShock=chained?hit.shock:0;this.finishZoom=chained?hit.zoom:0;
+    this.finishRate=contact?Math.max(.35,Math.min(drama.rate,.6,hit.scale)):drama.rate;
+    this.finishShock=contact?hit.shock:0;this.finishZoom=contact?hit.zoom:0;
+    this.finishDashPlayer=contact?.player??null;
     this.finishCameraPosition.copy(this.camera.position);this.finishCameraFocus.copy(this.cameraFocus);
     this.hitPlayback.reset();this.hitRing.visible=false;
     this.finished = b;
@@ -623,17 +629,26 @@ export class Arena {
     this.finishLanded=false;
     const result = b.result, kind = result.winner === null ? "draw" : result.finish;this.finishTint.set(FINISH_COLORS[kind]);
     (this.hitRing.material as THREE.MeshBasicMaterial).color.copy(this.finishTint);
-    if(chained) {
+    if(contact&&result.winner!==null&&(kind==='burst'||kind==='over'||kind==='extreme')) {
+      const {x,z}=contact.event,player=contact.player,loser=b.tops[1-result.winner];
+      const color=(this.models[player].userData.effects as BeyEffects).color;
+      this.finishDashTint.set(color);
+      this.placeFloorRing(this.hitRing,x,z);
+      this.contactVfx.emit({
+        time:this.time,x,z,height:stadiumSurface(Math.hypot(x,z))+.33,
+        strength:kind==='over'?9:14,nx:kind==='over'?Math.sign(loser.x||1):kind==='extreme'?0:loser.x-b.tops[result.winner].x,
+        nz:kind==='extreme'?1:kind==='over'?0:loser.z-b.tops[result.winner].z,
+        glance:kind==='over'?.6:0,color,otherColor:FINISH_COLORS[kind],finish:kind,
+      });
       this.particles.forEach(p=>p.color.lerp(this.finishTint,.35));
       this.impactFlashes.forEach(f=>(f.material as THREE.SpriteMaterial).color.lerp(this.finishTint,.35));
-      (this.hitRing.material as THREE.MeshBasicMaterial).color.set(FINISH_COLORS[kind]);
     }
     this.exitTrail.visible = false;
     const losers = result.winner === null ? [0, 1] : [1 - result.winner];
     for (const index of losers) {
       const top = b.tops[index], start = this.particles.length;
-      if(!chained&&result.finish!=='spin')this.event({type: "hit", x: top.x, z: top.z, strength: kind === "draw" ? 1 : kind === "burst" || kind === "extreme" ? 14 : 8, player:index, time:b.time},b);
-      if(result.winner!==null)this.placeFloorRing(this.hitRing,top.x,top.z);
+      if(!contact&&result.finish!=='spin')this.event({type: "hit", x: top.x, z: top.z, strength: kind === "draw" ? 1 : kind === "burst" || kind === "extreme" ? 14 : 8, player:index, time:b.time},b,null);
+      if(!contact&&result.winner!==null)this.placeFloorRing(this.hitRing,top.x,top.z);
       for (let i=start;i<this.particles.length;i++){
         const p=this.particles[i];p.owner=index;p.curl=this.reduced?0:collisionAccent(this.models[index].userData.effects,b.tops[0].bey.spin!==b.tops[1].bey.spin).curl;
         p.color.copy((this.traitRings[index].material as THREE.MeshBasicMaterial).color).lerp(this.finishTint,.35);
@@ -682,7 +697,10 @@ export class Arena {
     const shock=battle?.result?Math.max(drama.shock,this.finishShock*(1-THREE.MathUtils.smoothstep(finishAge,0,.18))):Math.max(hit.shock,spinShock);
     this.hitRing.visible=!!battle&&shock>0;
     this.hitRing.scale.setScalar(1+(1-shock)*6.8);
-    (this.hitRing.material as THREE.MeshBasicMaterial).opacity=shock*.9;
+    const ringMaterial=this.hitRing.material as THREE.MeshBasicMaterial;
+    ringMaterial.opacity=shock*.9;
+    if(battle?.result&&this.finishDashPlayer!==null)
+      ringMaterial.color.copy(this.finishDashTint).lerp(this.finishTint,THREE.MathUtils.smoothstep(finishElapsed,0,.24));
     const poses = battle?.tops.map((t, i) =>
       interpolatePose(previous[i] ?? t, t, alpha),
     );
@@ -696,7 +714,6 @@ export class Arena {
       this.renderer.domElement.dataset.opening = openingPhase;
     const launchAge=this.time-this.launchAt,launchPulse=!this.reduced&&battle&&!entry?Math.max(0,1-launchAge/.55):0;
     const launchPhase=launchPulse>0?'burst':'none';if(this.renderer.domElement.dataset.launch!==launchPhase)this.renderer.domElement.dataset.launch=launchPhase;
-    this.contactVfx.update(this.time,this.reduced||!battle||!!entry);
     this.landingRings.forEach(r=>{r.visible=launchPulse>0;if(launchPulse>0){r.scale.setScalar(1+(1-launchPulse)*3);(r.material as THREE.MeshBasicMaterial).opacity=launchPulse*.7;}});
     const az = inspecting ? this.angle : this.angle * 0.3+(this.highlightShot==="approach"?.75:this.highlightShot==="finish"?-.45:0);
     const previewDistance = this.exploded ? 2.4 : 1.9;
@@ -808,7 +825,7 @@ export class Arena {
     else if(battle&&this.replayView==='side'){const radius=base.distanceTo(look);base.set(look.x+Math.sin(az+.4)*radius,2,look.z+Math.cos(az+.4)*radius);}
     const snapCamera=this.cameraSnap,cameraBlend = snapCamera?1:damping(cameraDt, this.highlightShot?12:8);
     this.cameraSnap=false;
-    if(!snapCamera&&battle?.result && this.finishRate<1 && finishAge<.36) {
+    if(!snapCamera&&cameraDt>0&&battle?.result && (this.finishRate<1||this.finishDashPlayer!==null) && finishAge<.36) {
       const blend=THREE.MathUtils.smoothstep(finishAge,0,.36);
       this.camera.position.lerpVectors(this.finishCameraPosition,base,blend);
       this.cameraFocus.lerpVectors(this.finishCameraFocus,look,blend);
@@ -972,13 +989,14 @@ export class Arena {
         (line.material as THREE.LineBasicMaterial).opacity =
           t.dashUntil > battle!.time ? 0.95 : 0.28;
         const departing=!!battle!.result&&battle!.result.winner!==null&&battle!.result.winner!==i&&['over','extreme'].includes(battle!.result.finish);
+        const carried=this.finishDashPlayer===i&&battle!.result?1-THREE.MathUtils.smoothstep(finishElapsed,0,.34):0;
         const ribbonPath=departing?this.exitTrail.geometry.getAttribute('position').array:path;
         const ribbonPoints=departing?Math.min(18,1+Math.floor(finishElapsed/(battle!.result!.finish==='over'?.95:.55)*17)):path.length/3;
         for(let layer=0;layer<2;layer++){
         const ribbon=layer?this.motionRibbons[i]:this.dashRibbons[i],rp=ribbon.geometry.getAttribute("position") as THREE.BufferAttribute,rc=ribbon.geometry.getAttribute("color") as THREE.BufferAttribute,tint=ribbon.userData.tint as THREE.Color;
-        const core=!!layer&&(dash.intensity>=.1||departing);
-        const intensity=departing?drama.trail:layer&&!core?Math.min(.8,Math.max(0,(speed-.3)/4))*Math.min(1,pose.rpm):dash.intensity;
-        ribbon.visible=!this.reduced&&!opening&&(departing||!battle!.result)&&intensity>.01&&ribbonPoints>=2;
+        const core=!!layer&&(dash.intensity>=.1||departing||carried>0);
+        const intensity=departing?drama.trail:carried>0?carried:layer&&!core?Math.min(.8,Math.max(0,(speed-.3)/4))*Math.min(1,pose.rpm):dash.intensity;
+        ribbon.visible=!this.reduced&&!opening&&(departing||carried>0||!battle!.result)&&intensity>.01&&ribbonPoints>=2;
         let vertex=0;
         if(ribbon.visible)for(let segment=0;segment<ribbonPoints-1;segment++){
           const dx=ribbonPath[(segment+1)*3]-ribbonPath[segment*3],dz=ribbonPath[(segment+1)*3+2]-ribbonPath[segment*3+2],len=Math.max(.001,Math.hypot(dx,dz));
@@ -987,7 +1005,7 @@ export class Arena {
             const width=(.018+fade*(core?.11:departing?(battle!.result!.finish==='extreme'?.45:.24):layer?.22:.7)*fx.dash.width)*(layer?1:1+fx.dash.pulse*Math.sin(this.time*42-point*1.5))*intensity;
             rp.setXYZ(vertex,ribbonPath[point*3]-dz/len*width*sign,ribbonPath[point*3+1],ribbonPath[point*3+2]+dx/len*width*sign);
             const white=core?.8:0;
-            const mix=departing?.45:0,r=tint.r+(this.finishTint.r-tint.r)*mix,g=tint.g+(this.finishTint.g-tint.g)*mix,b=tint.b+(this.finishTint.b-tint.b)*mix;
+            const mix=departing?.45:carried>0?(1-carried)*.6:0,r=tint.r+(this.finishTint.r-tint.r)*mix,g=tint.g+(this.finishTint.g-tint.g)*mix,b=tint.b+(this.finishTint.b-tint.b)*mix;
             rc.setXYZW(vertex,r+(1-r)*white,g+(1-g)*white,b+(1-b)*white,fade*intensity);vertex++;
           }
         }
@@ -1064,6 +1082,13 @@ export class Arena {
         }
         if(kind==='burst')this.placeFloorRing(this.hitRing,g.position.x,g.position.z);
         else{this.hitRing.position.set(g.position.x,.115,g.position.z);this.hitRing.quaternion.copy(this.ringRotation);}
+        if(this.finishDashPlayer!==null&&(kind==='burst'||kind==='over'||kind==='extreme')) {
+          this.contactVfx.emit({
+            time:this.time,x:g.position.x,z:g.position.z,height:.115,
+            strength:kind==='extreme'?12:7,nx:kind==='extreme'?0:Math.sign(g.position.x||1),nz:kind==='extreme'?1:0,
+            glance:0,color:fx.color,otherColor:FINISH_COLORS[kind],finish:kind,landing:true,
+          });
+        }
         const flare=this.impactFlashes.find(f=>f.userData.life<=0);
         if(flare){flare.position.copy(this.hitRing.position);flare.position.y+=.18;flare.userData.life=flare.userData.totalLife=.14;flare.userData.size=kind==='extreme'?2.1:1.25;flare.userData.stretch=1;flare.scale.setScalar(flare.userData.size);const mat=flare.material as THREE.SpriteMaterial;mat.rotation=0;mat.color.copy(this.finishTint);mat.opacity=.7;}
       }
@@ -1080,6 +1105,7 @@ export class Arena {
       (this.exitTrail.material as THREE.LineBasicMaterial).opacity = .7*Math.max(0,1-age/1.2);
     }
     this.eventFlash = Math.max(0, this.eventFlash - dt);
+    this.contactVfx.update(this.time,this.reduced||!battle||!!entry);
     this.renderer.render(this.scene, this.camera);
     this.needsRender=false;
   }

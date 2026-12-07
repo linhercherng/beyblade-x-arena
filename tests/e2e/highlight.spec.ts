@@ -13,7 +13,7 @@ test('全場視角追蹤時整段盤體與接盤均完整入框',async({page})=>
  for(const kind of ['over','extreme','burst']){await page.locator('#'+kind).click();await page.locator('#sweep').click();const m=await metrics(page);expect(m.maxBoardExtent).toBeLessThan(1);expect(m.maxExtent).toBeLessThan(1);expect(m.sourceStable).toBe(true);}
 });
 test('撞擊與終結定格不推進動作，鏡頭可追蹤，手動暫停仍精確凍結',async({page})=>{
- await page.setViewportSize({width:390,height:844});await page.goto(fixture);await page.locator('#extreme').click();await page.locator('#impact').click();const hit=await metrics(page);expect(hit.moment).toBe('impact');await expect(page.locator('#phase')).toHaveText('關鍵撞擊 · 定格回看');
+ await page.setViewportSize({width:390,height:844});await page.goto(fixture);await page.locator('#extreme').click();await page.locator('#impact').click();const hit=await metrics(page);expect(hit.moment).toBe('impact');await expect(page.locator('#phase')).toHaveText('極限衝刺命中 · 定格回看');
  await page.locator('#tiny').click();const tracked=await metrics(page);expect(tracked.motionDt).toBe(0);expect(tracked.positions).toEqual(hit.positions);expect(tracked.camera).not.toEqual(hit.camera);await page.waitForTimeout(120);expect((await metrics(page)).camera).toEqual(tracked.camera);
  await page.screenshot({path:'artifacts/highlight-impact-hold-mobile-v0160.png'});
  await page.locator('#terminal').click();const finish=await metrics(page);expect(finish.moment).toBe('finish');expect(finish.motionDt).toBe(0);await expect(page.locator('#phase')).toHaveText('極限終結 · 決勝瞬間');await page.locator('#tiny').click();expect((await metrics(page)).positions).toEqual(finish.positions);expect((await metrics(page)).sourceStable).toBe(true);
@@ -28,9 +28,9 @@ test('三種終結精彩重播具追擊與終結鏡位，插值與暫停連續�
  for(const kind of ['burst','over','extreme']){
   await page.locator('#'+kind).click();await page.waitForTimeout(350);await page.locator('#pause').click();const frozen=await metrics(page);expect(frozen.shot).toBe('approach');expect(frozen.duration).toBeLessThanOrEqual(7.9);await page.waitForTimeout(100);expect((await metrics(page)).age).toBe(frozen.age);expect((await metrics(page)).camera).toEqual(frozen.camera);
   await page.screenshot({path:`artifacts/highlight-${kind}-approach-v0150.png`});await page.locator('#finish').click();const f=await metrics(page);expect(f.shot).toBe('finish');expect(f.geometryStable).toBe(true);expect(f.sourceStable).toBe(true);expect(f.bounds.every((v:number[])=>Math.abs(v[0])<1&&Math.abs(v[1])<1)).toBe(true);await page.screenshot({path:`artifacts/highlight-${kind}-finish-v0150.png`});
-  expect(await page.evaluate(()=>(window as any).highlightFinishMetrics().rate)).toBe(1);
-  await page.locator('#step').click();if(kind!=='burst')expect(await page.evaluate(()=>(window as any).highlightFinishMetrics().ribbons.filter((r:any)=>r.visible).length)).toBe(2);
-  const landing=await page.evaluate(()=>{const w=window as any;w.highlightLanding();return w.highlightFinishMetrics();});expect(landing.landed).toBe(true);expect(landing.particles).toBeGreaterThan(0);expect(landing.particles).toBeLessThanOrEqual(360);
+  const chain=await page.evaluate(()=>(window as any).highlightFinishMetrics());expect(chain.rate).toBe(1);expect([0,1]).toContain(chain.dashPlayer);expect(chain.wave).toBeGreaterThan(0);
+  await page.locator('#step').click();if(kind!=='burst')expect(await page.evaluate(()=>(window as any).highlightFinishMetrics().ribbons.filter((r:any)=>r.visible).length)).toBeGreaterThanOrEqual(2);
+  const landing=await page.evaluate(()=>{const w=window as any;w.highlightLanding();return w.highlightFinishMetrics();});expect(landing.landed).toBe(true);expect(landing.wave).toBeGreaterThan(0);expect(landing.wave).toBeLessThanOrEqual(5760);expect(landing.waveId).toBe(chain.waveId);expect(landing.particles).toBeGreaterThan(0);expect(landing.particles).toBeLessThanOrEqual(360);
   await page.screenshot({path:`artifacts/highlight-${kind}-landing-v0480.png`});
   await page.locator('#end').click();const done=await metrics(page);expect(done.sourceStable).toBe(true);expect(done.geometryStable).toBe(true);expect(done.size).toBeLessThanOrEqual(92);
  }
@@ -49,7 +49,7 @@ test('手機精彩重播終結音效可跳過並清理受測聲源',async({page}
  await page.setViewportSize({width:390,height:844});await page.goto(audioFixture);await page.locator('#whole').click();
  await expect.poll(()=>page.evaluate(()=>(window as any).highlightSound.countdownReady)).toBe(true);
  await page.locator('#extreme').click();expect((await metrics(page)).renderProfile.audioOnly).toBe(true);
- await page.locator('#finish').click();await expect.poll(async()=>(await metrics(page)).cueRates[0]).toBeCloseTo(.55,4);await page.locator('#skip').click();await expect(page.locator('#phase')).toHaveText('已跳過');const skipped=await metrics(page);expect(skipped.shot).toBe(null);expect(skipped.cues+skipped.impacts+skipped.dashes).toBe(0);expect(skipped.sourceStable).toBe(true);
+ await page.locator('#finish').click();await expect.poll(async()=>(await metrics(page)).cueRates[0]).toBeCloseTo(.55,4);await page.locator('#skip').click();await expect(page.locator('#phase')).toHaveText('已跳過');const skipped=await metrics(page);expect(skipped.shot).toBe(null);expect(await page.evaluate(()=>(window as any).highlightFinishMetrics().wave)).toBe(0);expect(skipped.cues+skipped.impacts+skipped.dashes).toBe(0);expect(skipped.sourceStable).toBe(true);
 });
 test('實際遊戲自動精彩重播可暫停並一鍵跳過，只結算原結果一次',async({page})=>{
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewportSize({width:390,height:844});await page.emulateMedia({reducedMotion:'no-preference'});

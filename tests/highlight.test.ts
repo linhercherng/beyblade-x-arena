@@ -37,6 +37,22 @@ test('貼近終結的撞擊合併定格，總停頓有界且無負數時間',()=
  const clip=r.clip(b)!;assert.equal(clip.impactAt,null);assert.ok(clip.duration-clip.leadSeconds-1.65/.55<=.16001);
  assert.equal(clip.advance(-1).motionDt,0);assert.equal(clip.advance(Number.NaN).motionDt,0);
 });
+test('精彩重播優先定格接近終結的衝刺命中，保留命中當時的衝刺方',()=>{
+ const b=make(),r=new HighlightRecorder();
+ for(const [time,strength,dashUntil] of [[1,14,0],[1.3,5,1.9],[1.55,0,0]]){
+  b.time=time;b.tick=Math.round(time*120);b.tops[1].dashUntil=dashUntil;
+  b.events=strength?[{type:'hit',x:time,z:0,strength,player:0,time}]:[];
+  if(!strength)b.result={winner:1,finish:'burst',points:2,time};
+  r.record(b);
+ }
+ const clip=r.clip(b)!;
+ const impact=clip.advance(clip.impactAt!+.02);
+ assert.equal(impact.hold,'impact');
+ assert.equal(impact.impact?.time,1.3);
+ assert.equal(impact.impact?.dashPlayer,1);
+ assert.equal(highlightPrompt('burst',impact.hold,false,true),'極限衝刺命中 · 定格回看');
+ assert.equal(b.events.length,0);
+});
 test('旋轉終結、平手與不足兩筆紀錄不自動重播；重播插值保留連續旋向',()=>{
  const b=make(),r=new HighlightRecorder();b.tick=4;b.time=1;b.tops[0].rotation=100;b.tops[1].rotation=-100;r.record(b);
  b.tick=8;b.time=1+4*DT;b.tops[0].rotation=104;b.tops[1].rotation=-104;b.result={winner:0,finish:'extreme',points:3,time:b.time};r.record(b);

@@ -7,7 +7,7 @@ export function impactWave(age:number,strength:number,reduced=false){
  return {radius:.55+(1-Math.pow(1-u,2))*(1.5+power*3.8),
   opacity:reduced||age<0||power<1/14?0:Math.min(1,age/.018)*Math.pow(1-u,2)*(.38+power*.62)};
 }
-interface Contact {time:number;x:number;z:number;height:number;strength:number;nx:number;nz:number;glance:number;color:string;otherColor:string}
+interface Contact {time:number;x:number;z:number;height:number;strength:number;nx:number;nz:number;glance:number;color:string;otherColor:string;dash?:boolean;finish?:'burst'|'over'|'extreme';landing?:boolean}
 
 // One fixed batch keeps simultaneous contacts bounded, including replay seeks.
 export class ContactVfx {
@@ -33,40 +33,50 @@ export class ContactVfx {
  }
  clear(){this.contacts.length=0;this.mesh.visible=false;this.mesh.geometry.setDrawRange(0,0);}
  update(time:number,reduced=false){
+  if(!this.contacts.length&&!this.mesh.visible)return;
   let vertex=0;
   this.contacts=this.contacts.filter(c=>time-c.time<.48&&time>=c.time);
   if(!reduced)for(const c of this.contacts){
-   const age=time-c.time,wave=impactWave(age,c.strength),angle=Math.atan2(c.nz,c.nx),power=c.strength/14;
+   const age=Math.min(.48,time-c.time+(c.finish?.026:c.dash?.014:0));
+   const wave=impactWave(age,c.strength),angle=Math.atan2(c.nz,c.nx),power=c.strength/14;
+   const along=c.finish==='extreme'?1.25:c.finish==='over'?1.08:1;
+   const across=c.finish==='extreme'?.34:c.finish==='over'?.52:1;
+   const cos=Math.cos(angle),sin=Math.sin(angle);
    for(let band=0;band<2;band++){
     this.tint.set(band?c.otherColor:c.color);
     const radius=wave.radius*(band?.74:1),width=(.045+power*.26)*(1-age/.48);
-    const sweep=Math.PI*(c.glance>.5?.85:1.85),offset=angle+band*Math.PI;
+    const sweep=Math.PI*(c.finish==='extreme'?.72:c.finish==='over'?1.1:c.glance>.5?.85:1.85),offset=band*Math.PI;
     for(let s=0;s<64;s++){
      const a=offset-sweep/2+s/64*sweep,b=a+sweep/64;
      for(let v=0;v<6;v++){
-      const theta=v===2||v>=4?b:a,r=radius+(v===1||v===2||v===4?width:-width);
-      const x=c.x+Math.cos(theta)*r,z=c.z+Math.sin(theta)*r;
-      this.positions[vertex*3]=x;this.positions[vertex*3+1]=stadiumSurface(Math.hypot(x,z))+.035+band*.003;this.positions[vertex*3+2]=z;
-      const outer=v===1||v===2||v===4,white=outer?.7:0;
+      const theta=v===2||v>=4?b:a,outer=v===1||v===2||v===4;
+      const teeth=c.finish==='burst'?1+.16*Math.cos(theta*9):1;
+      const r=radius*teeth+(outer?width:-width);
+      const forward=Math.cos(theta)*r*along,side=Math.sin(theta)*r*across;
+      const x=c.x+cos*forward-sin*side,z=c.z+sin*forward+cos*side;
+      const floor=c.landing&&c.finish!=='burst'?c.height:stadiumSurface(Math.hypot(x,z));
+      this.positions[vertex*3]=x;this.positions[vertex*3+1]=floor+.035+band*.003;this.positions[vertex*3+2]=z;
+      const white=outer?.7:0;
       this.colors[vertex*4]=this.tint.r+(1-this.tint.r)*white;this.colors[vertex*4+1]=this.tint.g+(1-this.tint.g)*white;this.colors[vertex*4+2]=this.tint.b+(1-this.tint.b)*white;this.colors[vertex*4+3]=wave.opacity*(band?.85:1)*(outer?.08:1);vertex++;
      }
     }
    }
-   if(c.strength>=6&&age<.28){
+   if(c.strength>=6&&age<.28&&!c.landing){
     const fade=Math.pow(1-age/.28,1.4)*Math.min(1,age/.012),rise=Math.sin(age/.28*Math.PI)*(.4+power*.9);
     for(let ray=0;ray<16;ray++){
      this.tint.set(ray%2?c.otherColor:c.color);
      const a=angle+ray*Math.PI/8+.12*Math.sin(ray*2.4),dx=Math.cos(a),dz=Math.sin(a);
      for(let v=0;v<6;v++){
       const tip=v===2||v>=4,side=v===1||v===3||v===4?1:-1;
-      const r=wave.radius*(tip?2.05+.35*Math.sin(ray*7.13):.3),width=tip?.004:(.07+power*.1)*fade;
+      const directionScale=Math.hypot(along*Math.cos(a-angle),across*Math.sin(a-angle));
+      const r=wave.radius*(tip?2.05+.35*Math.sin(ray*7.13):.3)*directionScale,width=tip?.004:(.07+power*.1)*fade;
       const x=c.x+dx*r-dz*width*side,z=c.z+dz*r+dx*width*side,white=tip?0:.35;
       this.positions[vertex*3]=x;this.positions[vertex*3+1]=stadiumSurface(Math.hypot(x,z))+.045+rise*(tip?.75:.15);this.positions[vertex*3+2]=z;
       this.colors[vertex*4]=this.tint.r+(1-this.tint.r)*white;this.colors[vertex*4+1]=this.tint.g+(1-this.tint.g)*white;this.colors[vertex*4+2]=this.tint.b+(1-this.tint.b)*white;this.colors[vertex*4+3]=fade*(tip?.8:1);vertex++;
      }
     }
    }
-   if(c.strength>=3.5&&age<.26){
+   if(c.strength>=3.5&&age<.26&&!c.landing){
     const fade=Math.min(1,age/.018)*Math.pow(1-age/.26,1.5),radius=(.9+power*2.2)*(.65+age/.26*.5);
     const arcs=c.strength>=6&&c.glance<=.5?4:1;
     for(let slash=0;slash<arcs;slash++){

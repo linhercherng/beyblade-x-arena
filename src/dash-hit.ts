@@ -1,15 +1,23 @@
 import type { Battle, BattleEvent } from "./physics.ts";
 
 const smooth = (x: number) => { const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t); };
+export const DASH_FINISH_WINDOW = .45;
+export function dashContactPlayer(event: BattleEvent, battle?: Battle): 0 | 1 | null {
+  if (event.type !== "hit" || !Number.isFinite(event.strength) || event.strength < 3 || !battle) return null;
+  const [a, b] = battle.tops;
+  if (Math.max(a.dashUntil, b.dashUntil) <= event.time) return null;
+  return a.dashUntil >= b.dashUntil ? 0 : 1;
+}
+
 export class DashHitPlayback {
   startedAt = -Infinity;
   private consumed = [0,0];
-  private contactAt = -Infinity;
-  private contactTime = -Infinity;
-  reset() { this.startedAt=-Infinity;this.consumed=[0,0];this.contactAt=this.contactTime=-Infinity; }
-  trigger(e: BattleEvent, battle: Battle, now: number) {
+  contact: { at: number; event: BattleEvent; player: 0 | 1 } | null = null;
+  reset() { this.startedAt=-Infinity;this.consumed=[0,0];this.contact=null; }
+  trigger(e: BattleEvent, battle: Battle, now: number, player=dashContactPlayer(e,battle)) {
     if(e.type!=="hit" || !Number.isFinite(e.strength) || e.strength<3)return false;
-    if(battle.tops.some(top=>top.dashUntil>e.time)) {this.contactAt=now;this.contactTime=e.time;}
+    if(player===null)return false;
+    this.contact={at:now,event:e,player};
     if(battle.result)return false;
     let fresh=false;
     battle.tops.forEach((top,i)=>{
@@ -21,8 +29,9 @@ export class DashHitPlayback {
     this.startedAt=now;return true;
   }
   handoff(battle: Battle, now: number, reduced=false) {
-    return !reduced && !!battle.result && battle.result.winner!==null && ["burst","over","extreme"].includes(battle.result.finish)
-      && now-this.contactAt>=0 && now-this.contactAt<=.45 && battle.time-this.contactTime>=0 && battle.time-this.contactTime<=.65;
+    const contact=this.contact;
+    return !reduced && !!contact && !!battle.result && battle.result.winner!==null && ["burst","over","extreme"].includes(battle.result.finish)
+      && now-contact.at>=0 && now-contact.at<=DASH_FINISH_WINDOW && battle.time-contact.event.time>=0 && battle.time-contact.event.time<=.65;
   }
   sample(now: number, reduced=false) {
     const age=now-this.startedAt;

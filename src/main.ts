@@ -1302,13 +1302,13 @@ function frame(time: number) {
       const target=frame.phase==="finish"?arena?.models[1-battle.result!.winner!]?.position:frame.hold==="impact"?frame.impact:null;
       const pan=arena&&target?arena.soundPan(target.x,target.z):0;
       sound.setReplay(frame.hold==="impact"?"impact":frame.hold==="finish"?"decision":frame.phase==="finish"?"finish":"tracking",pan);
-      for(const event of frame.events){const dashHit=arena?.event(event,frame.battle)??false;sound.event(event,dashHit,arena?.soundPan(event.x,event.z),frame.battle);}
+      for(const event of frame.events){const dashHit=arena?.event(event,frame.battle,event.dashPlayer)??false;sound.event(event,dashHit,arena?.soundPan(event.x,event.z),frame.battle);}
       if(frame.phase==="finish"&&!highlightFinishing){
         highlightFinishing=true;arena?.showHighlightFinish(frame.battle);
         const shot=byId("highlight-shot");if(shot)shot.textContent="終結追蹤鏡位 · 0.55× 慢動作";
       }
       if(frame.phase==="finish"&&frame.hold!=="finish"&&!highlightFinishSound){highlightFinishSound=true;sound.finish(frame.battle.result!,HIGHLIGHT_RATE,true,pan,frame.battle);}
-      const moment=byId("highlight-moment"),label=highlightPrompt(battle.result!.finish,frame.hold,frame.phase==="finish");
+      const moment=byId("highlight-moment"),label=highlightPrompt(battle.result!.finish,frame.hold,frame.phase==="finish",frame.impact?.dashPlayer!=null);
       if(moment&&moment.textContent!==label)moment.textContent=label;
       const panel=byId("highlight-panel"),momentState=frame.hold??"";
       if(panel&&panel.dataset.moment!==momentState)panel.dataset.moment=momentState;
