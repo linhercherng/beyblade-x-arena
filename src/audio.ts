@@ -9,6 +9,7 @@ import tracks from "./music-tracks.json" with {type:"json"};
 import { musicVolume, type MusicMode } from "./music-state.ts";
 import { impactProfile, impactSamples, musicLevel, contactFeedback } from "./impact.ts";
 import { dashSamples, hasRail } from "./dash.ts";
+import { dashContactPlayer } from "./dash-hit.ts";
 import { replayMix, replayAccentSamples, type ReplayStage } from "./replay-audio.ts";
 import{frictionSamples,type FrictionFrame,type FrictionMaterial}from'./friction.ts';
 import{HIGHLIGHT_RATE}from'./highlight.ts';
@@ -37,7 +38,7 @@ export class Sound {
   private replayFilter: BiquadFilterNode | null = null;
   private replayStage: ReplayStage | null = null;
   private replayPan=0;
-  private replayAccents=new Map<"impact"|"decision",AudioBuffer>();
+  private replayAccents=new Map<"impact"|"decision"|"dash",AudioBuffer>();
   private replayPlayed=new Set<"impact"|"decision">();
   private replayAccent:{source:AudioBufferSourceNode;gain:GainNode;pan:StereoPannerNode}|null=null;
   private cuePans=new Map<AudioBufferSourceNode,StereoPannerNode>();
@@ -54,6 +55,7 @@ export class Sound {
   private strikes: AudioBuffer[] = [];
   private tones=new Map<OscillatorNode,GainNode>();
   private impacts = new Map<AudioBufferSourceNode,GainNode>();
+  private dashImpact:AudioBufferSourceNode|null=null;
   private impactTails = new Map<AudioBufferSourceNode,GainNode>();
   private lastImpact = -Infinity;
   private lastStrength = 0;
@@ -212,7 +214,7 @@ export class Sound {
         buffer.getChannelData(0).set(samples);this.cueBuffers.set(kind,buffer);
         if(kind!=='draw')for(const material of ['metal','plastic','rubber']as const){const samples=cueSamples(kind,this.ctx.sampleRate,material),variant=this.ctx.createBuffer(1,samples.length,this.ctx.sampleRate);variant.getChannelData(0).set(samples);this.cueBuffers.set(`${kind}:${material}`,variant);}
       }
-      for(const kind of ["impact","decision"] as const){
+      for(const kind of ["impact","decision","dash"] as const){
         const samples=replayAccentSamples(kind,this.ctx.sampleRate),buffer=this.ctx.createBuffer(1,samples.length,this.ctx.sampleRate);
         buffer.getChannelData(0).set(samples);this.replayAccents.set(kind,buffer);
       }
@@ -375,10 +377,13 @@ export class Sound {
     osc.stop(now + duration);
   }
   event(e: BattleEvent, dashHit=false, cameraPan?:number, battle?:Battle) {
+    if(this.replayStage==="impact"||this.replayStage==="decision")return;
     if (e.type === "hit") {
       if (!this.ready || !this.ctx || !this.sfx || !this.musicDuck || this.muted) return;
       const now = this.ctx.currentTime;
-      // 為衝刺命中保留一聲部，普通擦撞的節流不應吞掉主撞擊聲。
+      dashHit ||= battle?.result?.winner!=null&&battle.result.finish!=="spin"&&dashContactPlayer(e,battle)!==null;
+      // 主撞擊接走齒軌與擦撞聲部，保留短淡出避免接縫。
+      if(dashHit){this.stopImpacts();this.stopDashes();}
       const speed=this.replayStage?HIGHLIGHT_RATE:1;
       if (this.impacts.size >= (dashHit?6:5) || (!dashHit && now - this.lastImpact < .035 && e.strength <= this.lastStrength)) return;
       this.lastImpact = now;
@@ -398,7 +403,8 @@ export class Sound {
       if(filter){filter.type='lowpass';filter.frequency.value=Math.min(fx?.dash.cutoff??4000,contact?1600+2400*contact.headOn:4000)*speed;filter.Q.value=.6+Math.abs(contact?.shear??0)*.2;source.connect(filter).connect(gain);}else source.connect(gain);
       gain.connect(pan).connect(this.sfx);
       this.impacts.set(source,gain);
-      source.onended = () => { source.disconnect();filter?.disconnect(); gain.disconnect(); pan.disconnect(); this.impacts.delete(source);this.impactTails.delete(source); };
+      if(dashHit)this.dashImpact=source;
+      source.onended = () => { source.disconnect();filter?.disconnect(); gain.disconnect(); pan.disconnect(); this.impacts.delete(source);this.impactTails.delete(source);if(this.dashImpact===source)this.dashImpact=null; };
       // 先完成4ms配樂壓低，再起音，避免強拍遮住撞擊瞬態。
       this.duckFriction(dashHit?.28:.55,dashHit?.16:.08);
       source.start(now+.008);
@@ -417,11 +423,13 @@ export class Sound {
     }
     this.impactTails.clear();
     for(const [source,gain] of this.impacts) {
-      gain.gain.cancelAndHoldAtTime(now);gain.gain.linearRampToValueAtTime(0,now+seconds);
-      source.stop(now+seconds);
-      if(seconds>.015)this.impactTails.set(source,gain);
+      const fade=source===this.dashImpact?seconds:.015;
+      gain.gain.cancelAndHoldAtTime(now);gain.gain.linearRampToValueAtTime(0,now+fade);
+      source.stop(now+fade);
+      if(fade>.015)this.impactTails.set(source,gain);
     }
     this.impacts.clear();
+    this.dashImpact=null;
   }
   private stopDashes() {
     if(!this.ctx)return;
@@ -466,9 +474,9 @@ export class Sound {
     this.cues.clear();
     this.cuePans.clear();
   }
-  private playCue(kind: Cue, initialRate=1, slowReplay=false, cameraPan=0,identity?:BeyEffects) {
+  private playCue(kind: Cue, initialRate=1, slowReplay=false, cameraPan=0,identity?:BeyEffects,continueImpact=false) {
     if (!this.ready || !this.ctx || !this.sfx || this.muted) return;
-    this.stopImpacts(initialRate<1?.065:.015);
+    this.stopImpacts(continueImpact?.058:.015);
     this.replayAccent=null;
     this.stopDashes();
     this.stopCues();
@@ -481,27 +489,32 @@ export class Sound {
     }
     const source = this.track(this.ctx.createBufferSource()), gain = this.ctx.createGain();
     source.buffer = this.cueBuffers.get(key)!;
-    const now=this.ctx.currentTime;
+    const now=this.ctx.currentTime,startAt=now+.008;
     source.playbackRate.setValueAtTime(initialRate,now);
-    if(!slowReplay)source.playbackRate.linearRampToValueAtTime(1,now+FINISH_RECOVERY);
+    source.playbackRate.setValueAtTime(initialRate,startAt);
+    if(!slowReplay)source.playbackRate.linearRampToValueAtTime(1,startAt+FINISH_RECOVERY);
     const level=slowReplay?1.45:1.2;
-    gain.gain.setValueAtTime(initialRate<1?0:level,now);
-    if(initialRate<1)gain.gain.linearRampToValueAtTime(level,now+.035);
+    gain.gain.setValueAtTime(continueImpact||initialRate<1?0:level,now);
+    if(continueImpact){
+      gain.gain.linearRampToValueAtTime(level*.22,startAt+.042);
+      gain.gain.linearRampToValueAtTime(level,startAt+.102);
+    }else if(initialRate<1)gain.gain.linearRampToValueAtTime(level,startAt+.028);
     let pan:StereoPannerNode|null=null;const filter=identity?this.ctx.createBiquadFilter():null;
-    if(filter){filter.type='lowpass';filter.frequency.setValueAtTime(identity!.dash.cutoff*initialRate,now);if(!slowReplay)filter.frequency.linearRampToValueAtTime(identity!.dash.cutoff,now+FINISH_RECOVERY);filter.Q.value=identity!.bound?1.1:.6;source.connect(filter).connect(gain);}else source.connect(gain);
+    if(filter){filter.type='lowpass';filter.frequency.setValueAtTime(identity!.dash.cutoff*initialRate,now);filter.frequency.setValueAtTime(identity!.dash.cutoff*initialRate,startAt);if(!slowReplay)filter.frequency.linearRampToValueAtTime(identity!.dash.cutoff,startAt+FINISH_RECOVERY);filter.Q.value=identity!.bound?1.1:.6;source.connect(filter).connect(gain);}else source.connect(gain);
     if(slowReplay){pan=this.ctx.createStereoPanner();pan.pan.value=cameraPan;gain.connect(pan).connect(this.sfx);this.cuePans.set(source,pan);}
     else gain.connect(this.sfx);
     this.cues.set(source, gain);
     source.onended = () => { source.disconnect();filter?.disconnect(); gain.disconnect();pan?.disconnect();this.cuePans.delete(source);this.cues.delete(source);this.cueTails.delete(source); };
     if(['burst','over','extreme','spin'].includes(kind))this.duckFriction(.4,.18);
-    source.start(now+.008);
+    source.start(startAt);
     const duration=slowReplay?source.buffer.duration/initialRate:source.buffer.duration+(1-initialRate)*FINISH_RECOVERY/2;
     this.duckMusic(slowReplay?.12:.25,.008+duration);
   }
   finish(result: Result, initialRate=1, slowReplay=false, cameraPan=0,battle?:Battle) {
     const kind=result.winner===null?'draw':result.finish;
-    this.playCue(kind,initialRate,slowReplay,cameraPan,battle&&result.winner!==null?beyEffects(battle.tops[1-result.winner].bey):undefined);
-    if(!slowReplay)this.speakVoice(this.announcementBuffers.get(kind));
+    const handoff=!slowReplay&&this.dashImpact!==null&&(kind==='burst'||kind==='over'||kind==='extreme');
+    this.playCue(kind,initialRate,slowReplay,cameraPan,battle&&result.winner!==null?beyEffects(battle.tops[1-result.winner].bey):undefined,handoff);
+    if(!slowReplay)this.speakVoice(this.announcementBuffers.get(kind),undefined,handoff?.064:0);
   }
   private duckMusic(level:number,hold:number,release=.12){
     if(!this.ctx||!this.musicDuck)return;
@@ -563,25 +576,24 @@ export class Sound {
     if(this.muted||typeof AudioContext==='undefined')return{complete:true,cancelled:false};
     return this.speakVoice(this.countdownBuffers.get(cue),{buffer:this.launchBuffers.get(cue===1&&landed?3:cue),rate:cue===1||cue===0?1:1+(3-cue)*.12,gain:cue===0?1.1:.65});
   }
-  private speakVoice(buffer:AudioBuffer|undefined,accent?:{buffer:AudioBuffer|undefined;rate:number;gain:number}){
+  private speakVoice(buffer:AudioBuffer|undefined,accent?:{buffer:AudioBuffer|undefined;rate:number;gain:number},lead=0){
     this.stopVoice();
     if(!this.ready||!this.ctx||!this.master||!this.sfx||this.muted||!buffer)return null;
     const source=this.track(this.ctx.createBufferSource()),gain=this.ctx.createGain();
     source.buffer=buffer;gain.gain.value=.52;source.connect(gain).connect(this.master);
     let accentVoice:{source:AudioBufferSourceNode;gain:GainNode}|null=null;
     if(accent?.buffer){const a=this.track(this.ctx.createBufferSource()),g=this.ctx.createGain();a.buffer=accent.buffer;a.playbackRate.value=accent.rate;g.gain.value=accent.gain;a.connect(g).connect(this.sfx);a.onended=()=>{a.disconnect();g.disconnect();this.voiceTails.delete(a);if(playback.complete&&this.voicePlayback===playback)this.voicePlayback=null;};accentVoice={source:a,gain:g};}
-    const context=this.ctx,startAt=context.currentTime+.012;
+    const context=this.ctx,now=context.currentTime,startAt=now+lead+.012;
     const playback={source,gain,accent:accentVoice,complete:false,cancelled:false,elapsed:()=>context.currentTime-startAt};this.voicePlayback=playback;
     source.onended=()=>{playback.complete=true;source.disconnect();gain.disconnect();this.voiceTails.delete(source);if(this.voicePlayback?.source===source&&(!accentVoice||accentVoice.source.buffer!.duration/accentVoice.source.playbackRate.value<=buffer.duration))this.voicePlayback=null;};
-    const now=this.ctx.currentTime;
     // Independent priority gains keep hit/replay duck recovery from masking speech.
     this.voiceDuckUntil=startAt+buffer.duration+.06+1.08;
-    for(const [node,level,release]of [[this.voiceMusicDuck,.1,.12],[this.voiceSfxDuck,.32,.18]]as const)if(node){const p=node.gain;p.cancelAndHoldAtTime(now);p.linearRampToValueAtTime(level,now+.008);p.setValueAtTime(level,startAt+buffer.duration+.06);p.setTargetAtTime(1,startAt+buffer.duration+.06,release);}
+    for(const [node,level,release]of [[this.voiceMusicDuck,.1,.12],[this.voiceSfxDuck,.32,.18]]as const)if(node){const p=node.gain;p.cancelAndHoldAtTime(now);if(lead>0)p.setValueAtTime(p.value,now+lead);p.linearRampToValueAtTime(level,startAt-.004);p.setValueAtTime(level,startAt+buffer.duration+.06);p.setTargetAtTime(1,startAt+buffer.duration+.06,release);}
     accentVoice?.source.start(startAt);source.start(startAt);
     return playback;
   }
   beginReplay(){this.stopEffects();this.replayPlayed.clear();this.setReplay("tracking");}
-  setReplay(stage:ReplayStage|null,cameraPan=0){
+  setReplay(stage:ReplayStage|null,cameraPan=0,dash=false){
     const accent=(stage==="impact"||stage==="decision")?stage:null;
     const fresh=!!accent&&!this.replayPlayed.has(accent);
     if(accent)this.replayPlayed.add(accent);
@@ -598,11 +610,14 @@ export class Sound {
     const mix=replayMix(stage);
     this.replayGain.gain.cancelAndHoldAtTime(now);this.replayGain.gain.linearRampToValueAtTime(mix.gain,now+mix.seconds);
     this.replayFilter.frequency.cancelAndHoldAtTime(now);this.replayFilter.frequency.exponentialRampToValueAtTime(Math.min(mix.cutoff,this.ctx.sampleRate*.49),now+mix.seconds);
-    if(this.replayAccent){const v=this.replayAccent;v.gain.gain.cancelAndHoldAtTime(now);v.gain.gain.linearRampToValueAtTime(0,now+.065);v.source.stop(now+.065);this.replayAccent=null;}
+    if(accent){this.stopImpacts();this.stopDashes();}
+    else if(this.replayAccent){const v=this.replayAccent;v.gain.gain.cancelAndHoldAtTime(now);v.gain.gain.linearRampToValueAtTime(0,now+.024);v.source.stop(now+.024);}
+    this.replayAccent=null;
     if(stage===null)this.restoreDuck();
     if(this.ready&&fresh&&accent&&stage===accent&&!this.muted&&this.sfx&&this.impacts.size<6){
       const source=this.track(this.ctx.createBufferSource()),gain=this.ctx.createGain(),stereo=this.ctx.createStereoPanner();
-      source.buffer=this.replayAccents.get(accent)!;gain.gain.value=accent==="decision"?1.1:.85;stereo.pan.value=pan;
+      source.buffer=this.replayAccents.get(accent==="impact"&&dash?"dash":accent)!;
+      gain.gain.value=accent==="decision"?1.03:dash?1.16:.85;stereo.pan.value=pan;
       source.connect(gain).connect(stereo).connect(this.sfx);this.impacts.set(source,gain);this.replayAccent={source,gain,pan:stereo};
       source.onended=()=>{source.disconnect();gain.disconnect();stereo.disconnect();this.impacts.delete(source);this.impactTails.delete(source);if(this.replayAccent?.source===source)this.replayAccent=null;};
       source.start(now+mix.seconds+.008);

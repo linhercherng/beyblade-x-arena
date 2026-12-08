@@ -4,9 +4,10 @@ import{stopMotion}from'./motion.ts';
 export type Cue = Finish | "draw" | "victory" | "defeat";
 export const FINISH_COLORS = { spin: "#b6f55b", burst: "#ffbc56", over: "#68dbff", extreme: "#ff634c", draw: "#b9c9d7" };
 export const FINISH_RECOVERY = .22;
+const LANDING_TIME = {burst:1.17,over:.95,extreme:.55} as const;
 export function finishDrama(kind:Finish|'draw',age:number,reduced=false){
   if(reduced||kind==='spin'||kind==='draw')return{rate:1,orbit:0,elevation:.75,shock:0,trail:0,landingAt:-1};
-  const t=Math.max(0,Number.isFinite(age)?age:0),landingAt=kind==='burst'?1.17:kind==='over'?.95:.55;
+  const t=Math.max(0,Number.isFinite(age)?age:0),landingAt=LANDING_TIME[kind];
   const landing=t<landingAt?0:Math.max(0,1-(t-landingAt)/.22);
   return{rate:kind==='burst'?.42:kind==='over'?.6:.35,
     orbit:(kind==='burst'?.38:kind==='over'?-.18:-.25)*(1-Math.exp(-t*4)),
@@ -56,13 +57,23 @@ export function cueSamples(kind: Cue, rate: number,material?:FrictionMaterial) {
     if (kind === "burst") {
       for (let j=0;j<3;j++) { const s=t-j*.075; if(s>=0)
         value += (noise-low)*.5*Math.exp(-s/.035)+Math.sin(2*Math.PI*(1361+j*731)*s)*.23*Math.exp(-s/.14); }
-      for(let j=0;j<3;j++){const s=t-(1.17+j*.04);if(s>=0)value+=Math.sin(2*Math.PI*(1540+j*530)*s)*.18*Math.exp(-s/.035);}
+      for(let j=0;j<3;j++){
+        const s=t-(LANDING_TIME.burst+j*.04);
+        if(s>=0)value+=(Math.sin(2*Math.PI*(1040+j*530)*s)*.34*Math.exp(-s/.037)
+          +(noise-low)*.23*Math.exp(-s/.011))*Math.min(1,s/.002);
+      }
+      const s=t-LANDING_TIME.burst;
+      if(s>=0)value+=Math.sin(2*Math.PI*145*s)*.36*Math.exp(-s/.058);
     } else if (kind === "over") {
-      if(t<.95) value=(noise-low)*.4*Math.sin(Math.PI*t/.95)+Math.sin(2*Math.PI*(430*t-130*t*t))*.16*Math.sin(Math.PI*t/.95);
-      const s=t-.95; if(s>=0) value+=Math.sin(2*Math.PI*102*s)*.6*Math.exp(-s/.075)+(noise-low)*.3*Math.exp(-s/.012);
+      if(t<LANDING_TIME.over) value=(noise-low)*.4*Math.sin(Math.PI*t/LANDING_TIME.over)+Math.sin(2*Math.PI*(430*t-130*t*t))*.16*Math.sin(Math.PI*t/LANDING_TIME.over);
+      const s=t-LANDING_TIME.over;
+      if(s>=0) value+=(Math.sin(2*Math.PI*116*s)*.68*Math.exp(-s/.088)
+        +Math.sin(2*Math.PI*560*s)*.24*Math.exp(-s/.034)+(noise-low)*.32*Math.exp(-s/.017))*Math.min(1,s/.002);
     } else if (kind === "extreme") {
-      if(t<.55) value=(noise-low)*.45*(t/.55)+Math.sin(2*Math.PI*(120*t+1100*t*t))*.24;
-      const s=t-.55; if(s>=0) value+=Math.sin(2*Math.PI*62*s)*.7*Math.exp(-s/.17)+(noise-low)*.6*Math.exp(-s/.035);
+      if(t<LANDING_TIME.extreme) value=((noise-low)*.45*(t/LANDING_TIME.extreme)+Math.sin(2*Math.PI*(120*t+1100*t*t))*.24)*Math.min(1,(LANDING_TIME.extreme-t)/.014);
+      const s=t-LANDING_TIME.extreme;
+      if(s>=0) value+=(Math.sin(2*Math.PI*(74*s+42*.032*(1-Math.exp(-s/.032))))*.78*Math.exp(-s/.155)
+        +Math.sin(2*Math.PI*278*s)*.32*Math.exp(-s/.068)+(noise-low)*.55*Math.exp(-s/.032))*Math.min(1,s/.002);
     } else if (kind === "spin") {
       value=Math.sin(2*Math.PI*(130*t-48*t*t))*.35*Math.exp(-t/.2);
       const s=t-.5; if(s>=0) value+=Math.sin(2*Math.PI*79*s)*.25*Math.exp(-s/.07);
@@ -80,7 +91,7 @@ export function cueSamples(kind: Cue, rate: number,material?:FrictionMaterial) {
   if(material&&['burst','over','extreme','spin'].includes(kind)){
     const texture=frictionSamples(rate,material),tap=(t:number,at:number,decay:number)=>t<at?0:Math.min(1,(t-at)/.004)*Math.exp(-(t-at)/decay);
     for(let i=0;i<samples.length;i++){
-      const t=i/rate,contact=kind==='burst'?tap(t,1.17,.07)+tap(t,1.21,.07)+tap(t,1.25,.07):kind==='over'?tap(t,.95,.16):kind==='extreme'?tap(t,.55,.18):Math.abs(stopMotion(t,.08).rock)*20+tap(t,1.5,.04);
+      const t=i/rate,contact=kind==='burst'?tap(t,LANDING_TIME.burst,.07)+tap(t,LANDING_TIME.burst+.04,.07)+tap(t,LANDING_TIME.burst+.08,.07):kind==='over'?tap(t,LANDING_TIME.over,.16):kind==='extreme'?tap(t,LANDING_TIME.extreme,.18):Math.abs(stopMotion(t,.08).rock)*20+tap(t,1.5,.04);
       samples[i]=samples[i]*.85+texture[i%texture.length]*.18*Math.min(1,contact)*Math.min(1,(duration-t)/.04);
     }
   }
