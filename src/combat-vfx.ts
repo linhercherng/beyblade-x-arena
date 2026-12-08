@@ -44,7 +44,8 @@ export class ContactVfx {
    const cos=Math.cos(angle),sin=Math.sin(angle);
    for(let band=0;band<2;band++){
     this.tint.set(band?c.otherColor:c.color);
-    const radius=wave.radius*(band?.74:1),width=(.045+power*.26)*(1-age/.48);
+    const size=c.landing&&c.finish==='burst'?.48:1;
+    const radius=wave.radius*(band?.74:1)*size,width=(.045+power*.26)*(1-age/.48)*size;
     const sweep=Math.PI*(c.finish==='extreme'?.72:c.finish==='over'?1.1:c.glance>.5?.85:1.85),offset=band*Math.PI;
     for(let s=0;s<64;s++){
      const a=offset-sweep/2+s/64*sweep,b=a+sweep/64;

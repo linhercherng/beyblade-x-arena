@@ -178,6 +178,7 @@ export class Arena {
   private finishTint=new THREE.Color();
   private finishDashPlayer:0|1|null=null;
   private finishDashTint=new THREE.Color();
+  private finishImpact=new THREE.Vector3();
   finishRate = 1;
   finishShock = 0;
   finishZoom = 0;
@@ -531,6 +532,40 @@ export class Arena {
   private spinAngle(g:THREE.Group,source:number,finish=false){
     const key=finish?'finishSpin':'bodySpin';return(g.userData[key]=spinPhase(source,g.userData.renderRpm??1,g.userData[key])).angle;
   }
+  private drawBurstWake(index:number, model:THREE.Group, elapsed:number, landingAt:number) {
+    const origin=this.finishImpact;
+    const energy=THREE.MathUtils.smoothstep(elapsed,0,.065)*(1-THREE.MathUtils.smoothstep(elapsed,.7,landingAt));
+    const parts=model.userData.parts as THREE.Group[], links=model.userData.partLinks as number[];
+    for(const [layer,ribbon] of [this.dashRibbons[index],this.motionRibbons[index]].entries()){
+      const position=ribbon.geometry.getAttribute('position') as THREE.BufferAttribute;
+      const color=ribbon.geometry.getAttribute('color') as THREE.BufferAttribute;
+      let vertex=0;
+      if(energy>.01)for(const [i,part] of parts.entries()){
+        const link=links[i];
+        if(links.indexOf(link)!==i)continue;
+        part.getWorldPosition(this.finishLift);
+        const tip=this.finishLift,dx=tip.x-origin.x,dz=tip.z-origin.z;
+        const length=Math.max(.02,Math.hypot(dx,dz)),nx=-dz/length,nz=dx/length;
+        const bend=(link%2?-1:1)*Math.min(.43,length*.3);
+        for(let segment=0;segment<8;segment++)for(let v=0;v<6;v++){
+          const u=(segment+RIBBON_POINT[v])/8,arch=4*u*(1-u);
+          const width=(layer?.032:.15)*(arch+u*.32)*energy*RIBBON_SIDE[v];
+          const x=origin.x+dx*u+nx*(bend*arch+width),z=origin.z+dz*u+nz*(bend*arch+width);
+          const y=origin.y+(tip.y+.075-origin.y)*u+arch*(.22+link*.06);
+          const mix=.25+.75*u,white=layer?.84:.12*u;
+          const r=THREE.MathUtils.lerp(this.finishDashTint.r,this.finishTint.r,mix);
+          const g=THREE.MathUtils.lerp(this.finishDashTint.g,this.finishTint.g,mix);
+          const b=THREE.MathUtils.lerp(this.finishDashTint.b,this.finishTint.b,mix);
+          position.setXYZ(vertex,x,Math.max(stadiumSurface(Math.hypot(x,z))+.04,y),z);
+          color.setXYZW(vertex,r+(1-r)*white,g+(1-g)*white,b+(1-b)*white,u*energy);
+          vertex++;
+        }
+      }
+      ribbon.visible=vertex>0;
+      ribbon.geometry.setDrawRange(0,vertex);
+      if(vertex)position.needsUpdate=color.needsUpdate=true;
+    }
+  }
   event(e: BattleEvent, battle?: Battle, dashPlayer=dashContactPlayer(e,battle)): boolean {
     const dashHit=battle ? this.hitPlayback.trigger(e,battle,this.time,dashPlayer) : false;
     const dashStrike=dashPlayer!==null;
@@ -633,9 +668,10 @@ export class Arena {
       const {x,z}=contact.event,player=contact.player,loser=b.tops[1-result.winner];
       const color=(this.models[player].userData.effects as BeyEffects).color;
       this.finishDashTint.set(color);
+      this.finishImpact.set(x,stadiumSurface(Math.hypot(x,z))+.33,z);
       this.placeFloorRing(this.hitRing,x,z);
       this.contactVfx.emit({
-        time:this.time,x,z,height:stadiumSurface(Math.hypot(x,z))+.33,
+        time:this.time,x,z,height:this.finishImpact.y,
         strength:kind==='over'?9:14,nx:kind==='over'?Math.sign(loser.x||1):kind==='extreme'?0:loser.x-b.tops[result.winner].x,
         nz:kind==='extreme'?1:kind==='over'?0:loser.z-b.tops[result.winner].z,
         glance:kind==='over'?.6:0,color,otherColor:FINISH_COLORS[kind],finish:kind,
@@ -671,6 +707,7 @@ export class Arena {
           positions.setXYZ(i,pose.x+Math.sin(i/17*Math.PI*4)*accent.angle*.18,pose.y+g.userData.effectHeight*(g.userData.contact as BowlContact).scale+accent.bounce,pose.z);
           const mix=i/17*.65;colors.setXYZ(i,own.r*(1-mix)+end.r*mix,own.g*(1-mix)+end.g*mix,own.b*(1-mix)+end.b*mix);
         }
+        if(contact)positions.setXYZ(0,this.finishImpact.x,this.finishImpact.y,this.finishImpact.z);
         positions.needsUpdate = true;colors.needsUpdate=true;
         this.exitTrail.geometry.computeBoundingSphere();
         this.exitTrail.geometry.setDrawRange(0,0);
@@ -988,10 +1025,18 @@ export class Arena {
         line.visible = !this.reduced && !opening && !battle!.result && t.rpm > 0.3;
         (line.material as THREE.LineBasicMaterial).opacity =
           t.dashUntil > battle!.time ? 0.95 : 0.28;
-        const departing=!!battle!.result&&battle!.result.winner!==null&&battle!.result.winner!==i&&['over','extreme'].includes(battle!.result.finish);
+        const result=battle!.result,loser=result?.winner!=null&&result.winner!==i;
+        if(loser&&result.finish==='burst'&&this.finishDashPlayer!==null&&!this.reduced){
+          this.drawBurstWake(i,g,finishElapsed,drama.landingAt);
+          return;
+        }
+        const departing=loser&&(result.finish==='over'||result.finish==='extreme');
+        const exitWake=departing&&this.finishDashPlayer!==null;
         const carried=this.finishDashPlayer===i&&battle!.result?1-THREE.MathUtils.smoothstep(finishElapsed,0,.34):0;
         const ribbonPath=departing?this.exitTrail.geometry.getAttribute('position').array:path;
-        const ribbonPoints=departing?Math.min(18,1+Math.floor(finishElapsed/(battle!.result!.finish==='over'?.95:.55)*17)):path.length/3;
+        const ribbonPoints=departing?1+Math.ceil(Math.min(1,finishElapsed/Math.max(.01,drama.landingAt))*17):path.length/3;
+        const exitWidth=result?.finish==='extreme'?(exitWake?.78:.45):(exitWake?.4:.24);
+        const headHeight=g.position.y+g.userData.effectHeight*modelScale;
         for(let layer=0;layer<2;layer++){
         const ribbon=layer?this.motionRibbons[i]:this.dashRibbons[i],rp=ribbon.geometry.getAttribute("position") as THREE.BufferAttribute,rc=ribbon.geometry.getAttribute("color") as THREE.BufferAttribute,tint=ribbon.userData.tint as THREE.Color;
         const core=!!layer&&(dash.intensity>=.1||departing||carried>0);
@@ -999,14 +1044,22 @@ export class Arena {
         ribbon.visible=!this.reduced&&!opening&&(departing||carried>0||!battle!.result)&&intensity>.01&&ribbonPoints>=2;
         let vertex=0;
         if(ribbon.visible)for(let segment=0;segment<ribbonPoints-1;segment++){
-          const dx=ribbonPath[(segment+1)*3]-ribbonPath[segment*3],dz=ribbonPath[(segment+1)*3+2]-ribbonPath[segment*3+2],len=Math.max(.001,Math.hypot(dx,dz));
+          const last=departing&&segment===ribbonPoints-2;
+          const dx=(last?g.position.x:ribbonPath[(segment+1)*3])-ribbonPath[segment*3];
+          const dz=(last?g.position.z:ribbonPath[(segment+1)*3+2])-ribbonPath[segment*3+2];
+          const len=Math.max(.001,Math.hypot(dx,dz));
           for(let v=0;v<6;v++){
             const point=segment+RIBBON_POINT[v],sign=RIBBON_SIDE[v],fade=(point/(ribbonPoints-1))**2;
-            const width=(.018+fade*(core?.11:departing?(battle!.result!.finish==='extreme'?.45:.24):layer?.22:.7)*fx.dash.width)*(layer?1:1+fx.dash.pulse*Math.sin(this.time*42-point*1.5))*intensity;
-            rp.setXYZ(vertex,ribbonPath[point*3]-dz/len*width*sign,ribbonPath[point*3+1],ribbonPath[point*3+2]+dx/len*width*sign);
+            const width=(.018+fade*(core?(exitWake?.16:.11):departing?exitWidth:layer?.22:.7)*fx.dash.width)*(layer?1:1+fx.dash.pulse*Math.sin(this.time*42-point*1.5))*intensity;
+            const tip=last&&point===ribbonPoints-1;
+            const x=tip?g.position.x:ribbonPath[point*3],y=tip?headHeight:ribbonPath[point*3+1],z=tip?g.position.z:ribbonPath[point*3+2];
+            rp.setXYZ(vertex,x-dz/len*width*sign,y,z+dx/len*width*sign);
             const white=core?.8:0;
-            const mix=departing?.45:carried>0?(1-carried)*.6:0,r=tint.r+(this.finishTint.r-tint.r)*mix,g=tint.g+(this.finishTint.g-tint.g)*mix,b=tint.b+(this.finishTint.b-tint.b)*mix;
-            rc.setXYZW(vertex,r+(1-r)*white,g+(1-g)*white,b+(1-b)*white,fade*intensity);vertex++;
+            const mix=departing?(exitWake?.4+fade*.52:.45):carried>0?(1-carried)*.6:0;
+            const red=THREE.MathUtils.lerp(tint.r,this.finishTint.r,mix);
+            const green=THREE.MathUtils.lerp(tint.g,this.finishTint.g,mix);
+            const blue=THREE.MathUtils.lerp(tint.b,this.finishTint.b,mix);
+            rc.setXYZW(vertex,red+(1-red)*white,green+(1-green)*white,blue+(1-blue)*white,fade*intensity);vertex++;
           }
         }
         ribbon.geometry.setDrawRange(0,vertex);rp.needsUpdate=rc.needsUpdate=true;
@@ -1072,6 +1125,11 @@ export class Arena {
         for(const target of targets){
           target.getWorldPosition(this.finishLift);
           const x=this.finishLift.x,z=this.finishLift.z,y=kind==='burst'?stadiumSurface(Math.hypot(x,z))+.05:.13;
+          if(this.finishDashPlayer!==null&&(kind==='burst'||kind==='over'||kind==='extreme'))this.contactVfx.emit({
+            time:this.time,x,z,height:.115,
+            strength:kind==='extreme'?14:kind==='over'?10:7,nx:kind==='extreme'?0:Math.sign(x||1),nz:kind==='extreme'?1:0,
+            glance:0,color:fx.color,otherColor:FINISH_COLORS[kind],finish:kind,landing:true,
+          });
           for(let j=0;j<count&&this.particles.length<360;j++){
             const angle=j*2.39996,speed=kind==='extreme'?3.2:1.8,life=.26+(j%4)*.035;
             const color=j%3?new THREE.Color(fx.color).lerp(this.finishTint,.5):new THREE.Color('#fff5d2'),slot=this.particles.length;
@@ -1082,13 +1140,6 @@ export class Arena {
         }
         if(kind==='burst')this.placeFloorRing(this.hitRing,g.position.x,g.position.z);
         else{this.hitRing.position.set(g.position.x,.115,g.position.z);this.hitRing.quaternion.copy(this.ringRotation);}
-        if(this.finishDashPlayer!==null&&(kind==='burst'||kind==='over'||kind==='extreme')) {
-          this.contactVfx.emit({
-            time:this.time,x:g.position.x,z:g.position.z,height:.115,
-            strength:kind==='extreme'?12:7,nx:kind==='extreme'?0:Math.sign(g.position.x||1),nz:kind==='extreme'?1:0,
-            glance:0,color:fx.color,otherColor:FINISH_COLORS[kind],finish:kind,landing:true,
-          });
-        }
         const flare=this.impactFlashes.find(f=>f.userData.life<=0);
         if(flare){flare.position.copy(this.hitRing.position);flare.position.y+=.18;flare.userData.life=flare.userData.totalLife=.14;flare.userData.size=kind==='extreme'?2.1:1.25;flare.userData.stretch=1;flare.scale.setScalar(flare.userData.size);const mat=flare.material as THREE.SpriteMaterial;mat.rotation=0;mat.color.copy(this.finishTint);mat.opacity=.7;}
       }
