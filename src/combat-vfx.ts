@@ -9,6 +9,13 @@ export function impactWave(age:number,strength:number,reduced=false){
 }
 interface Contact {time:number;x:number;z:number;height:number;strength:number;nx:number;nz:number;glance:number;color:string;otherColor:string;dash?:boolean;finish?:'burst'|'over'|'extreme';landing?:boolean}
 
+const PRESSURE = {
+ dash: { bands: 2, radius: .49, growth: 1.1, travel: 2.2, sweep: 1.38, rise: .24 },
+ burst: { bands: 3, radius: .43, growth: .78, travel: 1.25, sweep: .59, rise: .48 },
+ over: { bands: 2, radius: .68, growth: 1.39, travel: 1.75, sweep: 1.02, rise: .32 },
+ extreme: { bands: 3, radius: .54, growth: 1.14, travel: 2.7, sweep: 1.53, rise: .3 },
+} as const;
+
 // One fixed batch keeps simultaneous contacts bounded, including replay seeks.
 export class ContactVfx {
  private contacts:Contact[]=[];
@@ -28,10 +35,53 @@ export class ContactVfx {
  emit(contact:Contact){
   if(![contact.time,contact.x,contact.z,contact.height,contact.strength,contact.nx,contact.nz,contact.glance].every(Number.isFinite))return;
   if(contact.strength<1)return;
+  let time=contact.time;
+  if(contact.finish&&!contact.landing){
+   const prior=this.contacts.findIndex(hit=>hit.dash&&time-hit.time>=0&&time-hit.time<=.1
+    &&Math.hypot(hit.x-contact.x,hit.z-contact.z)<.12);
+   if(prior!==-1)time=this.contacts.splice(prior,1)[0].time;
+  }
   if(this.contacts.length===4)this.contacts.shift();
-  this.contacts.push({...contact,strength:Math.min(14,contact.strength)});
+  this.contacts.push({...contact,time,strength:Math.min(14,contact.strength)});
  }
  clear(){this.contacts.length=0;this.mesh.visible=false;this.mesh.geometry.setDrawRange(0,0);}
+ private pressure(c:Contact,angle:number,age:number,vertex:number) {
+  const kind=c.finish??'dash',profile=PRESSURE[kind];
+  const burst=kind==='burst',over=kind==='over',column=c.landing&&kind==='extreme';
+  const scale=c.landing&&burst?.55:1;
+  for(let band=0;band<profile.bands;band++){
+   const progress=(age-band*.018)/.3;
+   if(progress<=0||progress>=1)continue;
+   const travel=1-(1-progress)**2,fade=Math.min(1,progress*20)*(1-progress)**1.55;
+   const turn=angle+(burst?band*Math.PI*2/3:over&&c.landing?Math.PI:0);
+   const forwardX=Math.cos(turn),forwardZ=Math.sin(turn);
+   const push=column?0:(.23+travel*profile.travel)*scale;
+   const radius=(profile.radius+travel*profile.growth)*scale*(band===0?1:.78);
+   const width=(.064+.2*fade)*scale;
+   const sweep=Math.PI*(column?2:profile.sweep);
+   const height=c.height+(column?.24+(travel*.85+band*.23):profile.rise*travel)*scale;
+   this.tint.set(band===0?c.otherColor:c.color);
+   for(let segment=0;segment<24;segment++)for(let v=0;v<6;v++){
+    const point=segment+(v===2||v>=4?1:0),outer=v===1||v===2||v===4;
+    const theta=Math.PI/2+(point/24-.5)*sweep;
+    const r=radius+(outer?width:-width);
+    const across=Math.cos(theta)*r;
+    const up=Math.sin(theta)*r;
+    const distance=column?up:push-up*(over?.58:.16);
+    const x=c.x+forwardX*distance-forwardZ*across,z=c.z+forwardZ*distance+forwardX*across;
+    const floor=c.landing&&!burst?c.height:stadiumSurface(Math.hypot(x,z));
+    const y=Math.max(floor+.055,height+(column?0:up*(over?.66:1)));
+    const white=outer?.14:.88;
+    this.positions[vertex*3]=x;this.positions[vertex*3+1]=y;this.positions[vertex*3+2]=z;
+    this.colors[vertex*4]=this.tint.r+(1-this.tint.r)*white;
+    this.colors[vertex*4+1]=this.tint.g+(1-this.tint.g)*white;
+    this.colors[vertex*4+2]=this.tint.b+(1-this.tint.b)*white;
+    this.colors[vertex*4+3]=fade*(outer?.12:.94)*(column?1:.6+.4*Math.sin(point/24*Math.PI));
+    vertex++;
+   }
+  }
+  return vertex;
+ }
  update(time:number,reduced=false){
   if(!this.contacts.length&&!this.mesh.visible)return;
   let vertex=0;
@@ -77,7 +127,8 @@ export class ContactVfx {
      }
     }
    }
-   if(c.strength>=3.5&&age<.26&&!c.landing){
+   if(c.dash||c.finish)vertex=this.pressure(c,angle,age,vertex);
+   else if(c.strength>=3.5&&age<.26){
     const fade=Math.min(1,age/.018)*Math.pow(1-age/.26,1.5),radius=(.9+power*2.2)*(.65+age/.26*.5);
     const arcs=c.strength>=6&&c.glance<=.5?4:1;
     for(let slash=0;slash<arcs;slash++){

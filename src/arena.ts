@@ -582,7 +582,15 @@ export class Arena {
       const colors=this.models.map(g=>(g.userData.effects as BeyEffects).color);
       const profile = impactProfile(dashStrike ? Math.max(10,e.strength*1.35) : e.strength);
       const height = this.impactHeight+stadiumSurface(Math.hypot(e.x,e.z))+.03;
-      if(!this.reduced)this.contactVfx.emit({time:this.time,x:e.x,z:e.z,height,strength:dashStrike?Math.max(10,e.strength):e.strength,nx:contact?.nx??1,nz:contact?.nz??0,glance:contact?1-contact.headOn:0,color:colors[0],otherColor:colors[1],dash:dashStrike});
+      if(!this.reduced){
+        const driver=dashPlayer??0,target=1-driver;
+        const dx=battle?battle.tops[target].x-battle.tops[driver].x:1;
+        const dz=battle?battle.tops[target].z-battle.tops[driver].z:0;
+        const direction=driver===0?1:-1;
+        this.contactVfx.emit({time:this.time,x:e.x,z:e.z,height,strength:dashStrike?Math.max(10,e.strength):e.strength,
+          nx:contact?contact.nx*direction:dashStrike?dx:1,nz:contact?contact.nz*direction:dashStrike?dz:0,glance:contact?1-contact.headOn:0,
+          color:colors[driver],otherColor:colors[target],dash:dashStrike});
+      }
       if(contact){profile.gain*=contact.weight;profile.sparks=Math.max(2,Math.round(profile.sparks*contact.weight));profile.shake*=contact.headOn*contact.headOn;}
       if(opposed)this.spinContactPower=.65*Math.max(0,(profile.gain-.36)/1.14);
       if(dashStrike) {
@@ -1126,7 +1134,7 @@ export class Arena {
           target.getWorldPosition(this.finishLift);
           const x=this.finishLift.x,z=this.finishLift.z,y=kind==='burst'?stadiumSurface(Math.hypot(x,z))+.05:.13;
           if(this.finishDashPlayer!==null&&(kind==='burst'||kind==='over'||kind==='extreme'))this.contactVfx.emit({
-            time:this.time,x,z,height:.115,
+            time:this.time,x,z,height:y,
             strength:kind==='extreme'?14:kind==='over'?10:7,nx:kind==='extreme'?0:Math.sign(x||1),nz:kind==='extreme'?1:0,
             glance:0,color:fx.color,otherColor:FINISH_COLORS[kind],finish:kind,landing:true,
           });
