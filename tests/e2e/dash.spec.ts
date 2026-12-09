@@ -19,6 +19,9 @@ test('齒軌咬合亮點、釋放拖尾、暫停精確且不改動物理狀態',
   expect(Math.hypot(core.laneTips[0][0]-core.laneTips[2][0],core.laneTips[0][1]-core.laneTips[2][1])).toBeGreaterThan(.35);
   const edges=frozen.ribbons[0].points;
   expect(edges.slice(6,9)).toEqual(edges.slice(18,21));
+  const marks=await page.evaluate(()=>(window as any).dashMarks());
+  expect(marks.length).toBeGreaterThan(0);expect(marks.length).toBeLessThanOrEqual(3);
+  expect(marks.every((m:number)=>m>0)).toBe(true);
   await page.screenshot({path:'artifacts/dash-ribbon-v0120.png'});await page.waitForTimeout(150);
   const still=await metrics(page);expect(still.time).toBe(frozen.time);expect(still.ribbons).toEqual(frozen.ribbons);expect(still.quaternion).toEqual(frozen.quaternion);
   expect(await page.evaluate(()=>(window as any).drawDoesNotMutate())).toBe(true);

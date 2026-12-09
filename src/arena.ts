@@ -157,6 +157,7 @@ export class Arena {
   trails: THREE.Line[] = [];
   trailPositions: number[][] = [[], []];
   trailTimes: number[][] = [[], []];
+  private dashDistances = new Float64Array(30);
   dashStates: ({at:number;x:number;z:number;grip:boolean;releaseAt?:number}|null)[] = [null,null];
   dashRibbons: THREE.Mesh[] = [];
   motionRibbons: THREE.Mesh[] = [];
@@ -575,7 +576,7 @@ export class Arena {
       const ribbon=layer?this.motionRibbons[index]:this.dashRibbons[index];
       const position=ribbon.geometry.getAttribute('position'),color=ribbon.geometry.getAttribute('color');
       const tint=ribbon.userData.tint as THREE.Color;
-      const lanes=layer?3:1,segments=Math.min(end,layer?10:29);
+      const lanes=layer?3:1,segments=Math.min(end,layer?10:24);
       let vertex=0;
       for(let lane=0;lane<lanes;lane++)for(let segment=0;segment<segments;segment++){
         for(let v=0;v<6;v++){
@@ -596,10 +597,46 @@ export class Arena {
           vertex++;
         }
       }
+      if(!layer)vertex=this.drawDashMarks(path,head,age,energy,style.width,tint,position as THREE.BufferAttribute,color as THREE.BufferAttribute,vertex);
       ribbon.visible=vertex>0;
       ribbon.geometry.setDrawRange(0,vertex);
       position.needsUpdate=color.needsUpdate=true;
     }
+  }
+  private drawDashMarks(path:number[],head:THREE.Vector3,age:number,energy:number,width:number,tint:THREE.Color,
+    position:THREE.BufferAttribute,color:THREE.BufferAttribute,vertex:number) {
+    const end=path.length/3-1,distance=this.dashDistances,spacing=.75;
+    let lastX=path[0],lastZ=path[2];
+    distance[0]=0;
+    for(let i=1;i<=end;i++){
+      const x=i===end?head.x:path[i*3],z=i===end?head.z:path[i*3+2];
+      distance[i]=distance[i-1]+Math.hypot(x-lastX,z-lastZ);
+      lastX=x;lastZ=z;
+    }
+    const total=distance[end];
+    const phase=(age*5.8/spacing)%1;
+    for(let i=0;i<3;i++){
+      const behind=.24+(i+1-phase)*spacing,at=total-behind;
+      if(at<=.12)break;
+      let from=end-1;
+      while(from>0&&distance[from]>at)from--;
+      const length=distance[from+1]-distance[from];
+      if(length<.001)continue;
+      const a=from*3,b=a+3,u=(at-distance[from])/length;
+      const bx=from+1===end?head.x:path[b],by=from+1===end?head.y+.22:path[b+1],bz=from+1===end?head.z:path[b+2];
+      const dx=(bx-path[a])/length,dz=(bz-path[a+2])/length;
+      const x=path[a]+(bx-path[a])*u,y=path[a+1]+(by-path[a+1])*u+.085,z=path[a+2]+(bz-path[a+2])*u;
+      const alpha=energy*Math.min(1,(at-.12)/.32,(behind-.24)/.24,1-i*.16);
+      for(const arm of [-1,1])for(let v=0;v<6;v++){
+        const tip=RIBBON_POINT[v]===1,along=(tip?.17:-.19)+RIBBON_SIDE[v]*.034;
+        const across=tip?0:arm*.32*width;
+        const white=tip?.9:.42;
+        position.setXYZ(vertex,x+dx*along-dz*across,y,z+dz*along+dx*across);
+        color.setXYZW(vertex,tint.r+(1-tint.r)*white,tint.g+(1-tint.g)*white,tint.b+(1-tint.b)*white,alpha);
+        vertex++;
+      }
+    }
+    return vertex;
   }
   private drawFinishSparks(model:THREE.Group,kind:'burst'|'over'|'extreme',age:number,landingAt:number) {
     const energy=THREE.MathUtils.smoothstep(age,0,.045)*(1-THREE.MathUtils.smoothstep(age,landingAt-.12,landingAt));
