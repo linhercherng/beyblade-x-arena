@@ -480,6 +480,8 @@ export class Arena {
     this.dashStates = [null,null];
     this.dashRibbons.forEach(r=>r.visible=false);
     this.particles.length = 0;
+    this.particleGeometry.setDrawRange(0,0);
+    this.sparkStreaks.geometry.setDrawRange(0,0);
     this.shake = 0;
     this.contactHits=[];
     this.spinContactPower=0;
@@ -565,6 +567,49 @@ export class Arena {
       ribbon.geometry.setDrawRange(0,vertex);
       if(vertex)position.needsUpdate=color.needsUpdate=true;
     }
+  }
+  private drawFinishSparks(model:THREE.Group,kind:'burst'|'over'|'extreme',age:number,landingAt:number) {
+    const energy=THREE.MathUtils.smoothstep(age,0,.045)*(1-THREE.MathUtils.smoothstep(age,landingAt-.12,landingAt));
+    let slot=this.particles.length;
+    if(energy<.01||slot>=360)return slot;
+    const points=this.particleGeometry.getAttribute('position'),colors=this.particleGeometry.getAttribute('color');
+    const streaks=this.sparkStreaks.geometry.getAttribute('position'),streakColors=this.sparkStreaks.geometry.getAttribute('color');
+    const path=this.exitTrail.geometry.getAttribute('position');
+    const parts=model.userData.parts as THREE.Group[],links=model.userData.partLinks as number[];
+    const burst=kind==='burst',extreme=kind==='extreme',origin=this.finishImpact;
+    const limit=innerWidth<700?6:9;
+    for(let part=0;part<(burst?parts.length:1);part++){
+      if(burst&&links.indexOf(links[part])!==part)continue;
+      const tip=burst?parts[part].getWorldPosition(this.finishLift):model.position;
+      for(let i=0;i<(burst?limit:limit*2)&&slot<360;i++){
+        const phase=(age*(extreme?7:4)+i*.618034+part*.19)%1;
+        const delay=.015+phase*(extreme?.23:.31);
+        const u=1-phase*.86;
+        const offset=Math.min(16.999,Math.max(0,age-delay)/landingAt*17);
+        const sample=Math.floor(offset),blend=offset-sample;
+        const x=burst?THREE.MathUtils.lerp(origin.x,tip.x,u):THREE.MathUtils.lerp(path.getX(sample),path.getX(sample+1),blend);
+        const y=burst?THREE.MathUtils.lerp(origin.y,tip.y+.1,u)+.26*4*u*(1-u):THREE.MathUtils.lerp(path.getY(sample),path.getY(sample+1),blend);
+        const z=burst?THREE.MathUtils.lerp(origin.z,tip.z,u):THREE.MathUtils.lerp(path.getZ(sample),path.getZ(sample+1),blend);
+        const dx=burst?tip.x-origin.x:path.getX(sample+1)-path.getX(sample);
+        const dz=burst?tip.z-origin.z:path.getZ(sample+1)-path.getZ(sample);
+        const norm=Math.max(.04,Math.hypot(dx,dz));
+        const spread=(i%2?1:-1)*phase*(extreme?.34:.55);
+        const sx=x-dz/norm*spread,sz=z+dx/norm*spread;
+        const floor=burst?stadiumSurface(Math.hypot(sx,sz)):Math.min(y,stadiumSurface(Math.hypot(sx,sz)));
+        const sy=Math.max(floor+.08,y+.08+phase*(extreme?.72:.38));
+        const length=(extreme?.65:burst?.24:.39)*(1-phase*.65);
+        const brightness=Math.sin(Math.PI*phase)**.6*energy;
+        const white=i%3===0?.88:.28;
+        const red=(this.finishTint.r+(1-this.finishTint.r)*white)*brightness;
+        const green=(this.finishTint.g+(1-this.finishTint.g)*white)*brightness;
+        const blue=(this.finishTint.b+(1-this.finishTint.b)*white)*brightness;
+        points.setXYZ(slot,sx,sy,sz);colors.setXYZ(slot,red,green,blue);
+        streaks.setXYZ(slot*2,sx,sy,sz);streaks.setXYZ(slot*2+1,sx-dx/norm*length,sy+.12*phase,sz-dz/norm*length);
+        streakColors.setXYZ(slot*2,red,green,blue);streakColors.setXYZ(slot*2+1,red*.24,green*.24,blue*.24);
+        slot++;
+      }
+    }
+    return slot;
   }
   event(e: BattleEvent, battle?: Battle, dashPlayer=dashContactPlayer(e,battle)): boolean {
     const dashHit=battle ? this.hitPlayback.trigger(e,battle,this.time,dashPlayer) : false;
@@ -686,6 +731,16 @@ export class Arena {
       });
       this.particles.forEach(p=>p.color.lerp(this.finishTint,.35));
       this.impactFlashes.forEach(f=>(f.material as THREE.SpriteMaterial).color.lerp(this.finishTint,.35));
+      const flash=this.impactFlashes.find(f=>f.userData.life<=0);
+      if(flash){
+        flash.position.copy(this.finishImpact);
+        flash.userData.life=flash.userData.totalLife=.115;
+        flash.userData.size=kind==='extreme'?1.65:1.18;
+        flash.userData.stretch=kind==='burst'?1:1.65;
+        const material=flash.material as THREE.SpriteMaterial;
+        material.rotation=kind==='over'?.4:0;
+        material.color.copy(this.finishTint).lerp(new THREE.Color('#fff4d4'),.55);
+      }
     }
     this.exitTrail.visible = false;
     const losers = result.winner === null ? [0, 1] : [1 - result.winner];
@@ -1141,9 +1196,15 @@ export class Arena {
           for(let j=0;j<count&&this.particles.length<360;j++){
             const angle=j*2.39996,speed=kind==='extreme'?3.2:1.8,life=.26+(j%4)*.035;
             const color=j%3?new THREE.Color(fx.color).lerp(this.finishTint,.5):new THREE.Color('#fff5d2'),slot=this.particles.length;
-            pos.setXYZ(slot,x,y,z);col.setXYZ(slot,color.r,color.g,color.b);
-            for(let end=0;end<2;end++){streak.setXYZ(slot*2+end,x,y,z);streakColors.setXYZ(slot*2+end,color.r,color.g,color.b);}
-            this.particles.push({p:new THREE.Vector3(x,y,z),v:new THREE.Vector3(Math.cos(angle)*speed,.65+(j%4)*.4,Math.sin(angle)*speed+(kind==='extreme'?2.4:0)),life,totalLife:life,owner:index,curl,color});
+            const chained=this.finishDashPlayer!==null;
+            const vx=Math.cos(angle)*speed-(chained&&kind==='over'?Math.sign(x)*1.9:0);
+            const vy=.65+(j%4)*.4+(chained&&kind==='extreme'?.85+(j%4)*.36:0);
+            const vz=Math.sin(angle)*speed+(kind==='extreme'?2.4:0);
+            const start=chained?.032:0,px=x+vx*start,py=y+vy*start,pz=z+vz*start;
+            pos.setXYZ(slot,px,py,pz);col.setXYZ(slot,color.r,color.g,color.b);
+            streak.setXYZ(slot*2,px,py,pz);streak.setXYZ(slot*2+1,x,y,z);
+            for(let end=0;end<2;end++)streakColors.setXYZ(slot*2+end,color.r,color.g,color.b);
+            this.particles.push({p:new THREE.Vector3(px,py,pz),v:new THREE.Vector3(vx,vy,vz),life,totalLife:life,owner:index,curl,color});
           }
         }
         if(kind==='burst')this.placeFloorRing(this.hitRing,g.position.x,g.position.z);
@@ -1152,11 +1213,15 @@ export class Arena {
         if(flare){flare.position.copy(this.hitRing.position);flare.position.y+=.18;flare.userData.life=flare.userData.totalLife=.14;flare.userData.size=kind==='extreme'?2.1:1.25;flare.userData.stretch=1;flare.scale.setScalar(flare.userData.size);const mat=flare.material as THREE.SpriteMaterial;mat.rotation=0;mat.color.copy(this.finishTint);mat.opacity=.7;}
       }
     }
-    this.particleGeometry.setDrawRange(0, this.particles.length);
+    const result=battle?.result,kind=result?.finish;
+    const flight=!this.reduced&&this.finishDashPlayer!==null&&result?.winner!=null
+      &&(kind==='burst'||kind==='over'||kind==='extreme')&&finishElapsed<drama.landingAt;
+    const particleCount=flight?this.drawFinishSparks(this.models[1-result.winner!],kind,finishElapsed,drama.landingAt):this.particles.length;
+    this.particleGeometry.setDrawRange(0, particleCount);
     pos.needsUpdate = true;
     col.needsUpdate = true;
     streak.needsUpdate = true;streakColors.needsUpdate=true;
-    this.sparkStreaks.geometry.setDrawRange(0, this.reduced ? 0 : this.particles.length * 2);
+    this.sparkStreaks.geometry.setDrawRange(0, this.reduced ? 0 : particleCount * 2);
     if (battle?.result) {
       const age = finishElapsed;
       this.exitTrail.geometry.setDrawRange(0,Math.min(18,1+Math.floor(age/(battle.result.finish==="over"?.95:.55)*17)));
