@@ -60,3 +60,23 @@ test('出口空隙只呈現加速，不把咬合火花放在不存在的齒軌',
   await page.goto(fixture);await page.locator('#capture').click();await page.locator('#gap').click();
   const m=await metrics(page);expect(m.flashes).toBe(0);expect(m.particles).toBe(0);expect(m.ribbons[0].visible).toBe(true);
 });
+
+test('轉彎火花接上命中殘影，對戰及精彩重播的光帶都在撞點淡出',async({page})=>{
+  await page.setViewportSize({width:640,height:480});
+  for(const replay of [false,true]){
+    await page.goto(fixture);
+    const {turn,hit,still,fading,done,point,rebound}=await page.evaluate(replay=>(window as any).dashTransition(replay),replay);
+    expect(turn.sparks).toBeGreaterThan(0);
+    expect(turn.alpha).toBeGreaterThan(.15);
+    expect(hit.count).toBeLessThanOrEqual(180);
+    expect(hit).toEqual(still);
+    for(const sample of [hit,fading]){
+      expect(sample.tip[0]).toBeCloseTo(point[0],4);
+      expect(sample.tip[1]).toBeCloseTo(point[1],4);
+    }
+    expect(hit.alpha).toBeGreaterThan(fading.alpha);
+    expect(fading.alpha).toBeGreaterThan(0);
+    expect(Math.hypot(rebound[0]-point[0],rebound[1]-point[1])).toBeGreaterThan(.3);
+    expect(done).toBe(false);
+  }
+});

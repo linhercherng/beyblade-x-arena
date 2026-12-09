@@ -29,9 +29,38 @@ window.dashFrameCount=()=>frames.length;window.endDash=()=>{paused=true;move(1);
 window.dashCoreMetrics=()=>arena.motionRibbons.map(m=>{const c=m.geometry.getAttribute('color'),count=m.geometry.drawRange.count,k=Math.max(0,Math.floor(2*count/3)-1);const p=m.geometry.getAttribute('position'),laneTips=count%18===0&&count>0?Array.from({length:3},(_,lane)=>{const end=(lane+1)*count/3;return[(p.getX(end-1)+p.getX(end-2))/2,(p.getZ(end-1)+p.getZ(end-2))/2];}):[];return{visible:m.visible,count,laneTips,white:m.visible&&c.getW(k)>.05&&Math.min(c.getX(k),c.getY(k),c.getZ(k))>.79};});
 window.dashMarks=()=>{
  const ribbon=arena.dashRibbons[0],points=ribbon.geometry.attributes.position,t=battle.tops[0],marks=[];
- for(let i=Math.min(arena.trailPositions[0].length/3-1,24)*6;i<ribbon.geometry.drawRange.count;i+=12)
+ for(let i=Math.min(arena.trailPositions[0].length/3-1,21)*6;i<ribbon.geometry.drawRange.count;i+=18)
   marks.push((points.getX(i+2)-points.getX(i))*t.vx+(points.getZ(i+2)-points.getZ(i))*t.vz);
  return marks;
+};
+window.dashTransition=(replay)=>{
+ paused=true;
+ if(replay)arena.beginHighlight(battle);
+ const t=battle.tops[0],a=.55;
+ Object.assign(t,{x:Math.cos(a)*3.55,z:Math.sin(a)*3.55,vx:-6,vz:5,dashUntil:battle.time+.65});
+ const emit=(type,x,z,strength)=>arena.event({type,x,z,strength,player:0,time:battle.time},battle,type==='hit'?0:null);
+ const snapshot=()=>{
+  const [core]=window.dashCoreMetrics(),r=arena.dashRibbons[0],color=r.geometry.attributes.color;
+  const body=Math.min(arena.trailPositions[0].length/3-1,21)*6;
+  const sparks=[];
+  for(let vertex=body+12;vertex<r.geometry.drawRange.count;vertex+=18)sparks.push(color.getW(vertex+2));
+  return {tip:core.laneTips[1],alpha:Math.max(...sparks,0),sparks:sparks.length,count:r.geometry.drawRange.count};
+ };
+ const draw=n=>{for(let i=0;i<n;i++){move(1/120);arena.draw(1/120,battle);}};
+ let turn,hit,still,fading,done,point,rebound;
+ batchDraw(arena,()=>{
+  emit('dash',t.x,t.z,1);
+  draw(14);
+  Object.assign(t,{vx:-7.5,vz:-2.1});
+  draw(21);turn=snapshot();
+  point=[t.x+t.vx/16,t.z+t.vz/16];
+  emit('hit',...point,12);
+  t.vx=3;t.vz=-5;
+  draw(1);hit=snapshot();arena.draw(0,battle);still=snapshot();
+  draw(18);fading=snapshot();rebound=[t.x,t.z];
+  draw(24);done=arena.dashRibbons[0].visible;
+ });
+ return {turn,hit,still,fading,done,point,rebound};
 };
 window.drawDoesNotMutate=()=>{const before=JSON.stringify(battle);arena.draw(0,battle);return JSON.stringify(battle)===before;};
 window.dashMetrics=()=>({renderProfile:profile.info(),time:arena.time,particles:arena.particles.length,flashes:arena.impactFlashes.filter(f=>f.material.opacity>0).length,ribbons:arena.dashRibbons.map(r=>({visible:r.visible,count:r.geometry.drawRange.count,points:Array.from(r.geometry.attributes.position.array).slice(0,r.geometry.drawRange.count*3)})),geometryStable:ids.join() ===[...arena.dashRibbons,...arena.trails].map(o=>o.geometry.uuid).join(),rail:arena.models.map(g=>g.userData.contact.railPoint.toArray()),model:arena.models.map(g=>g.position.toArray()),centers:arena.models.map(g=>new THREE.Vector3(0,g.userData.effectHeight*g.scale.y,0).applyQuaternion(g.quaternion).add(g.position).toArray()),quaternion:arena.camera.quaternion.toArray(),voices:sound.dashVoices.size,duck:sound.musicDuck?.gain.value??1,playing:sound.playing?.mode,rms:meters?rms(meters[2]).rms:0,peakSfx,musicAtPeak,peakMix,calls:arena.renderer.info.render.calls,frames});requestAnimationFrame(frame);

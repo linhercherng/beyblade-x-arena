@@ -74,6 +74,8 @@ interface Particle {
   color: THREE.Color;
 }
 const RIBBON_POINT = [0,0,1,0,1,1], RIBBON_SIDE = [-1,1,-1,1,1,-1];
+const DASH_WAKE_SEGMENTS = 21; // Leave 18 vertices per mark for its two arms and spark.
+type DashState = {at:number;x:number;z:number;grip:boolean;releaseAt?:number;impact?:{at:number;point:THREE.Vector3}};
 export function viewRange(radius: number, camera: THREE.PerspectiveCamera) {
   const halfFov=Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*Math.min(1,camera.aspect));
   return radius/Math.sin(halfFov);
@@ -158,7 +160,7 @@ export class Arena {
   trailPositions: number[][] = [[], []];
   trailTimes: number[][] = [[], []];
   private dashDistances = new Float64Array(30);
-  dashStates: ({at:number;x:number;z:number;grip:boolean;releaseAt?:number}|null)[] = [null,null];
+  dashStates: (DashState|null)[] = [null,null];
   dashRibbons: THREE.Mesh[] = [];
   motionRibbons: THREE.Mesh[] = [];
   contactVfx = new ContactVfx();
@@ -569,50 +571,52 @@ export class Arena {
       if(vertex)position.needsUpdate=color.needsUpdate=true;
     }
   }
-  private drawDashWake(index:number,path:number[],head:THREE.Vector3,age:number,energy:number,style:BeyEffects['dash']) {
-    const end=path.length/3-1;
-    const pulse=(age*3.2)%1;
+  private drawDashWake(index:number,path:number[],head:THREE.Vector3,age:number,energy:number,latch:number,impact:number,style:BeyEffects['dash']) {
+    const end=path.length/3-1,distance=this.dashDistances;
+    distance[0]=0;
+    for(let point=1;point<=end;point++){
+      const previous=(point-1)*3,at=point*3;
+      const x=point===end?head.x:path[at],z=point===end?head.z:path[at+2];
+      distance[point]=distance[point-1]+Math.hypot(x-path[previous],z-path[previous+2]);
+    }
+    const total=Math.max(.001,distance[end]),pulse=(age*3.2)%1;
     for(let layer=0;layer<2;layer++){
       const ribbon=layer?this.motionRibbons[index]:this.dashRibbons[index];
       const position=ribbon.geometry.getAttribute('position'),color=ribbon.geometry.getAttribute('color');
       const tint=ribbon.userData.tint as THREE.Color;
-      const lanes=layer?3:1,segments=Math.min(end,layer?10:24);
+      const lanes=layer?3:1,segments=Math.min(end,layer?10:DASH_WAKE_SEGMENTS);
       let vertex=0;
       for(let lane=0;lane<lanes;lane++)for(let segment=0;segment<segments;segment++){
         for(let v=0;v<6;v++){
           const point=Math.round((segment+RIBBON_POINT[v])*end/segments);
-          const u=point/end,at=point*3,prior=Math.max(0,point-1)*3,next=Math.min(end,point+1)*3;
+          const u=distance[point]/total,at=point*3,prior=Math.max(0,point-1)*3,next=Math.min(end,point+1);
           const x=point===end?head.x:path[at],y=point===end?head.y+.22:path[at+1],z=point===end?head.z:path[at+2];
-          const dx=path[next]-path[prior],dz=path[next+2]-path[prior+2],length=Math.max(.01,Math.hypot(dx,dz));
+          const dx=(next===end?head.x:path[next*3])-path[prior];
+          const dz=(next===end?head.z:path[next*3+2])-path[prior+2],length=Math.max(.01,Math.hypot(dx,dz));
           const flash=Math.max(0,1-Math.abs(u-pulse)*4)*(1-Math.abs(2*pulse-1)*.55);
           const spread=(.07+.83*u**.72)*style.width*energy;
           const side=RIBBON_SIDE[v],offset=layer?(lane-1)*spread*.66:0;
           const width=layer?(.027+.043*u+.025*flash)*style.width:spread*(1+.18*flash+.16*style.pulse);
           const shift=offset+side*width*energy;
           const lift=layer?.018+.054*u:0;
-          const white=layer?(lane===1?.92+.06*flash:.24+.37*flash):.12+.3*flash;
-          const alpha=u**.76*energy*(layer?.83+.16*flash:.52+.39*flash);
+          const ghost=layer&&lane!==1;
+          const railGlow=latch*(1-u)**2;
+          const white=Math.min(1,(layer?(ghost?.24+.37*flash:.92+.06*flash):.12+.3*flash)+impact*u*.28+railGlow*.34);
+          const alpha=(u**.76+railGlow*.27)*energy*(layer?.83+.16*flash:.52+.39*flash)*(ghost?1-.48*u:1);
           position.setXYZ(vertex,x-dz/length*shift,y+lift,z+dx/length*shift);
           color.setXYZW(vertex,tint.r+(1-tint.r)*white,tint.g+(1-tint.g)*white,tint.b+(1-tint.b)*white,alpha);
           vertex++;
         }
       }
-      if(!layer)vertex=this.drawDashMarks(path,head,age,energy,style.width,tint,position as THREE.BufferAttribute,color as THREE.BufferAttribute,vertex);
+      if(!layer)vertex=this.drawDashMarks(path,head,age,energy,latch,style.width,tint,position as THREE.BufferAttribute,color as THREE.BufferAttribute,vertex);
       ribbon.visible=vertex>0;
       ribbon.geometry.setDrawRange(0,vertex);
       position.needsUpdate=color.needsUpdate=true;
     }
   }
-  private drawDashMarks(path:number[],head:THREE.Vector3,age:number,energy:number,width:number,tint:THREE.Color,
+  private drawDashMarks(path:number[],head:THREE.Vector3,age:number,energy:number,latch:number,width:number,tint:THREE.Color,
     position:THREE.BufferAttribute,color:THREE.BufferAttribute,vertex:number) {
     const end=path.length/3-1,distance=this.dashDistances,spacing=.75;
-    let lastX=path[0],lastZ=path[2];
-    distance[0]=0;
-    for(let i=1;i<=end;i++){
-      const x=i===end?head.x:path[i*3],z=i===end?head.z:path[i*3+2];
-      distance[i]=distance[i-1]+Math.hypot(x-lastX,z-lastZ);
-      lastX=x;lastZ=z;
-    }
     const total=distance[end];
     const phase=(age*5.8/spacing)%1;
     for(let i=0;i<3;i++){
@@ -627,12 +631,22 @@ export class Arena {
       const dx=(bx-path[a])/length,dz=(bz-path[a+2])/length;
       const x=path[a]+(bx-path[a])*u,y=path[a+1]+(by-path[a+1])*u+.085,z=path[a+2]+(bz-path[a+2])*u;
       const alpha=energy*Math.min(1,(at-.12)/.32,(behind-.24)/.24,1-i*.16);
-      for(const arm of [-1,1])for(let v=0;v<6;v++){
+      for(let arm=-1;arm<=1;arm+=2)for(let v=0;v<6;v++){
         const tip=RIBBON_POINT[v]===1,along=(tip?.17:-.19)+RIBBON_SIDE[v]*.034;
         const across=tip?0:arm*.32*width;
         const white=tip?.9:.42;
         position.setXYZ(vertex,x+dx*along-dz*across,y,z+dz*along+dx*across);
         color.setXYZW(vertex,tint.r+(1-tint.r)*white,tint.g+(1-tint.g)*white,tint.b+(1-tint.b)*white,alpha);
+        vertex++;
+      }
+      const glint=(age*9+i*.33)%1,side=i%2?1:-1;
+      const sparkAlpha=alpha*Math.sin(Math.PI*glint)*(.66+.34*latch);
+      for(let v=0;v<6;v++){
+        const tip=RIBBON_POINT[v]===1;
+        const along=(tip?.18:-.16)-glint*.23;
+        const across=side*(.42+glint*.53+(tip?0:.09))*width+RIBBON_SIDE[v]*(tip?.019:.005);
+        position.setXYZ(vertex,x+dx*along-dz*across,y+.025+glint*.14,z+dz*along+dx*across);
+        color.setXYZW(vertex,1,.84+tint.g*.16,.65+tint.b*.35,sparkAlpha*(tip?1:.17));
         vertex++;
       }
     }
@@ -697,6 +711,13 @@ export class Arena {
       const colors=this.models.map(g=>(g.userData.effects as BeyEffects).color);
       const profile = impactProfile(dashStrike ? Math.max(10,e.strength*1.35) : e.strength);
       const height = this.impactHeight+stadiumSurface(Math.hypot(e.x,e.z))+.03;
+      const wake=dashPlayer===null?null:this.dashStates[dashPlayer];
+      if(!this.reduced&&dashPlayer!==null&&wake&&!wake.impact&&this.time-wake.at<.74){
+        const head=new THREE.Vector3(e.x,height-.22,e.z);
+        wake.impact={at:this.time,point:head};
+        this.trailPositions[dashPlayer].push(e.x,height,e.z);
+        this.trailTimes[dashPlayer].push(this.time);
+      }
       if(!this.reduced){
         const driver=dashPlayer??0,target=1-driver;
         const dx=battle?battle.tops[target].x-battle.tops[driver].x:1;
@@ -784,7 +805,8 @@ export class Arena {
     this.hitPlayback.reset();this.hitRing.visible=false;
     this.finished = b;
     if(b.result.finish==='spin')this.models.forEach(g=>delete g.userData.stop);
-    this.dashStates=[null,null];this.dashRibbons.forEach(r=>r.visible=false);
+    this.dashStates=this.dashStates.map((state,i)=>i===this.finishDashPlayer&&state?.impact?state:null);
+    this.dashRibbons.forEach(r=>r.visible=false);
     this.finishTime = this.time;
     this.finishLanded=false;
     const result = b.result, kind = result.winner === null ? "draw" : result.finish;this.finishTint.set(FINISH_COLORS[kind]);
@@ -1145,13 +1167,17 @@ export class Arena {
         }
         const path = this.trailPositions[i];
         const times=this.trailTimes[i];
-        if (dt > 0 && !opening && !battle!.result && (this.time-(times.at(-1)??-Infinity)>=1/90)) {
+        const impact=state?.impact,impactAge=impact?this.time-impact.at:Infinity;
+        if(impact&&impactAge>=.3&&!battle!.result){
+          this.dashStates[i]=null;path.length=times.length=0;
+        }
+        if (dt > 0 && !impact && !opening && !battle!.result && (this.time-(times.at(-1)??-Infinity)>=1/90)) {
           path.push(g.position.x, g.position.y + 0.22, g.position.z);
           times.push(this.time);
         }
-        const carried=this.finishDashPlayer===i&&battle!.result?1-THREE.MathUtils.smoothstep(finishElapsed,0,.34):0;
+        const carried=!impact&&this.finishDashPlayer===i&&battle!.result?1-THREE.MathUtils.smoothstep(finishElapsed,0,.34):0;
         const trailTime=fx.trail+.15*Math.max(dash.intensity,carried);
-        while(path.length>90 || (times.length>1&&this.time-times[0]>trailTime)) {path.splice(0,3);times.shift();}
+        while(path.length>90 || (!impact&&times.length>1&&this.time-times[0]>trailTime)) {path.splice(0,3);times.shift();}
         const line = this.trails[i];
         const positions = line.geometry.getAttribute(
           "position",
@@ -1163,15 +1189,18 @@ export class Arena {
         (line.material as THREE.LineBasicMaterial).opacity =
           t.dashUntil > battle!.time ? 0.95 : 0.28;
         const result=battle!.result,loser=result?.winner!=null&&result.winner!==i;
-        if(!result&&!opening&&state&&dash.intensity>=.1&&path.length>=6){
-          this.drawDashWake(i,path,g.position,this.time-state.at,dash.intensity,fx.dash);
-          return;
-        }
         if(loser&&result.finish==='burst'&&this.finishDashPlayer!==null&&!this.reduced){
           this.drawBurstWake(i,g,finishElapsed,drama.landingAt);
           return;
         }
         const departing=loser&&(result.finish==='over'||result.finish==='extreme');
+        const impactFade=1-THREE.MathUtils.smoothstep(impactAge,.024,.3);
+        const age=state?(impact?.at??this.time)-state.at:0;
+        const energy=impact?Math.max(.42,dashVisual(age).intensity)*impactFade:dash.intensity;
+        if(!this.reduced&&!opening&&state&&!departing&&(!result||impact)&&energy>.025&&path.length>=6){
+          this.drawDashWake(i,path,impact?.point??g.position,age,energy,latch,impactFade,fx.dash);
+          return;
+        }
         const exitWake=departing&&this.finishDashPlayer!==null;
         const ribbonPath=departing?this.exitTrail.geometry.getAttribute('position').array:path;
         const ribbonPoints=departing?1+Math.ceil(Math.min(1,finishElapsed/Math.max(.01,drama.landingAt))*17):path.length/3;
