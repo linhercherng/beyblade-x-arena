@@ -13,6 +13,12 @@ test('齒軌咬合亮點、釋放拖尾、暫停精確且不改動物理狀態',
   await page.reload();await page.locator('#capture').click();await page.locator('#dash').click();
   const frozen=await metrics(page);expect(frozen.ribbons[0].visible).toBe(true);expect(frozen.ribbons[0].count).toBeGreaterThan(20);
   const core=await page.evaluate(()=>(window as any).dashCoreMetrics()[0]);expect(core.visible&&core.white).toBe(true);expect(core.count).toBeGreaterThan(20);expect(core.count).toBeLessThanOrEqual(180);
+  expect(core.laneTips).toHaveLength(3);
+  expect(core.laneTips[1][0]).toBeCloseTo(frozen.model[0][0],5);
+  expect(core.laneTips[1][1]).toBeCloseTo(frozen.model[0][2],5);
+  expect(Math.hypot(core.laneTips[0][0]-core.laneTips[2][0],core.laneTips[0][1]-core.laneTips[2][1])).toBeGreaterThan(.35);
+  const edges=frozen.ribbons[0].points;
+  expect(edges.slice(6,9)).toEqual(edges.slice(18,21));
   await page.screenshot({path:'artifacts/dash-ribbon-v0120.png'});await page.waitForTimeout(150);
   const still=await metrics(page);expect(still.time).toBe(frozen.time);expect(still.ribbons).toEqual(frozen.ribbons);expect(still.quaternion).toEqual(frozen.quaternion);
   expect(await page.evaluate(()=>(window as any).drawDoesNotMutate())).toBe(true);
@@ -48,6 +54,6 @@ test('減少動態停用貼軌偏移、拖尾和閃光，保留少量接觸提�
 });
 
 test('出口空隙只呈現加速，不把咬合火花放在不存在的齒軌',async({page})=>{
-  await page.goto(fixture);await page.locator('#gap').click();
-  const m=await metrics(page);expect(m.flashes).toBe(0);expect(m.particles).toBe(0);
+  await page.goto(fixture);await page.locator('#capture').click();await page.locator('#gap').click();
+  const m=await metrics(page);expect(m.flashes).toBe(0);expect(m.particles).toBe(0);expect(m.ribbons[0].visible).toBe(true);
 });

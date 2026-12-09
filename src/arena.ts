@@ -568,6 +568,39 @@ export class Arena {
       if(vertex)position.needsUpdate=color.needsUpdate=true;
     }
   }
+  private drawDashWake(index:number,path:number[],head:THREE.Vector3,age:number,energy:number,style:BeyEffects['dash']) {
+    const end=path.length/3-1;
+    const pulse=(age*3.2)%1;
+    for(let layer=0;layer<2;layer++){
+      const ribbon=layer?this.motionRibbons[index]:this.dashRibbons[index];
+      const position=ribbon.geometry.getAttribute('position'),color=ribbon.geometry.getAttribute('color');
+      const tint=ribbon.userData.tint as THREE.Color;
+      const lanes=layer?3:1,segments=Math.min(end,layer?10:29);
+      let vertex=0;
+      for(let lane=0;lane<lanes;lane++)for(let segment=0;segment<segments;segment++){
+        for(let v=0;v<6;v++){
+          const point=Math.round((segment+RIBBON_POINT[v])*end/segments);
+          const u=point/end,at=point*3,prior=Math.max(0,point-1)*3,next=Math.min(end,point+1)*3;
+          const x=point===end?head.x:path[at],y=point===end?head.y+.22:path[at+1],z=point===end?head.z:path[at+2];
+          const dx=path[next]-path[prior],dz=path[next+2]-path[prior+2],length=Math.max(.01,Math.hypot(dx,dz));
+          const flash=Math.max(0,1-Math.abs(u-pulse)*4)*(1-Math.abs(2*pulse-1)*.55);
+          const spread=(.07+.83*u**.72)*style.width*energy;
+          const side=RIBBON_SIDE[v],offset=layer?(lane-1)*spread*.66:0;
+          const width=layer?(.027+.043*u+.025*flash)*style.width:spread*(1+.18*flash+.16*style.pulse);
+          const shift=offset+side*width*energy;
+          const lift=layer?.018+.054*u:0;
+          const white=layer?(lane===1?.92+.06*flash:.24+.37*flash):.12+.3*flash;
+          const alpha=u**.76*energy*(layer?.83+.16*flash:.52+.39*flash);
+          position.setXYZ(vertex,x-dz/length*shift,y+lift,z+dx/length*shift);
+          color.setXYZW(vertex,tint.r+(1-tint.r)*white,tint.g+(1-tint.g)*white,tint.b+(1-tint.b)*white,alpha);
+          vertex++;
+        }
+      }
+      ribbon.visible=vertex>0;
+      ribbon.geometry.setDrawRange(0,vertex);
+      position.needsUpdate=color.needsUpdate=true;
+    }
+  }
   private drawFinishSparks(model:THREE.Group,kind:'burst'|'over'|'extreme',age:number,landingAt:number) {
     const energy=THREE.MathUtils.smoothstep(age,0,.045)*(1-THREE.MathUtils.smoothstep(age,landingAt-.12,landingAt));
     let slot=this.particles.length;
@@ -682,7 +715,9 @@ export class Arena {
       const grip=hasRail(e.x,e.z);
       // shortcut: 貼軌位置依現有齒軌與模型外緣近似，盤體尺寸改動時需同步校準。
       this.dashStates[e.player]={at:this.time,x:nx*4,z:nz*4,grip};
-      this.trailPositions[e.player]=[];this.trailTimes[e.player]=[];
+      const startX=grip?nx*4.13:e.x,startZ=grip?nz*4.13:e.z;
+      this.trailPositions[e.player]=this.reduced?[]:[startX,stadiumSurface(Math.hypot(startX,startZ))+.24,startZ];
+      this.trailTimes[e.player]=this.reduced?[]:[this.time];
       if(!grip)return false;
       const x=nx*4.13,z=nz*4.13;
       if(!this.reduced) {
@@ -1077,7 +1112,9 @@ export class Arena {
           path.push(g.position.x, g.position.y + 0.22, g.position.z);
           times.push(this.time);
         }
-        while(path.length>90 || (times.length>1&&this.time-times[0]>fx.trail)) {path.splice(0,3);times.shift();}
+        const carried=this.finishDashPlayer===i&&battle!.result?1-THREE.MathUtils.smoothstep(finishElapsed,0,.34):0;
+        const trailTime=fx.trail+.15*Math.max(dash.intensity,carried);
+        while(path.length>90 || (times.length>1&&this.time-times[0]>trailTime)) {path.splice(0,3);times.shift();}
         const line = this.trails[i];
         const positions = line.geometry.getAttribute(
           "position",
@@ -1089,13 +1126,16 @@ export class Arena {
         (line.material as THREE.LineBasicMaterial).opacity =
           t.dashUntil > battle!.time ? 0.95 : 0.28;
         const result=battle!.result,loser=result?.winner!=null&&result.winner!==i;
+        if(!result&&!opening&&state&&dash.intensity>=.1&&path.length>=6){
+          this.drawDashWake(i,path,g.position,this.time-state.at,dash.intensity,fx.dash);
+          return;
+        }
         if(loser&&result.finish==='burst'&&this.finishDashPlayer!==null&&!this.reduced){
           this.drawBurstWake(i,g,finishElapsed,drama.landingAt);
           return;
         }
         const departing=loser&&(result.finish==='over'||result.finish==='extreme');
         const exitWake=departing&&this.finishDashPlayer!==null;
-        const carried=this.finishDashPlayer===i&&battle!.result?1-THREE.MathUtils.smoothstep(finishElapsed,0,.34):0;
         const ribbonPath=departing?this.exitTrail.geometry.getAttribute('position').array:path;
         const ribbonPoints=departing?1+Math.ceil(Math.min(1,finishElapsed/Math.max(.01,drama.landingAt))*17):path.length/3;
         const exitWidth=result?.finish==='extreme'?(exitWake?.78:.45):(exitWake?.4:.24);
