@@ -68,6 +68,7 @@ test('轉彎火花接上命中殘影，對戰及精彩重播的光帶都在撞�
     const {turn,hit,still,fading,done,point,rebound}=await page.evaluate(replay=>(window as any).dashTransition(replay),replay);
     expect(turn.sparks).toBeGreaterThan(0);
     expect(turn.alpha).toBeGreaterThan(.15);
+    expect(turn.spacingRatio).toBeLessThan(1.65);
     expect(hit.count).toBeLessThanOrEqual(180);
     expect(hit).toEqual(still);
     for(const sample of [hit,fading]){

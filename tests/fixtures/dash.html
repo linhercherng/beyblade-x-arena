@@ -41,17 +41,24 @@ window.dashTransition=(replay)=>{
  const emit=(type,x,z,strength)=>arena.event({type,x,z,strength,player:0,time:battle.time},battle,type==='hit'?0:null);
  const snapshot=()=>{
   const [core]=window.dashCoreMetrics(),r=arena.dashRibbons[0],color=r.geometry.attributes.color;
-  const body=Math.min(arena.trailPositions[0].length/3-1,21)*6;
+  const body=Math.min(arena.trailPositions[0].length/3-1,21)*6,positions=r.geometry.attributes.position;
   const sparks=[];
   for(let vertex=body+12;vertex<r.geometry.drawRange.count;vertex+=18)sparks.push(color.getW(vertex+2));
-  return {tip:core.laneTips[1],alpha:Math.max(...sparks,0),sparks:sparks.length,count:r.geometry.drawRange.count};
+  const center=(a,b)=>[(positions.getX(a)+positions.getX(b))/2,(positions.getZ(a)+positions.getZ(b))/2];
+  let last=center(0,1);
+  const gaps=[];
+  for(let vertex=0;vertex<body;vertex+=6){
+   const next=center(vertex+4,vertex+5);
+   gaps.push(Math.hypot(next[0]-last[0],next[1]-last[1]));last=next;
+  }
+  return {tip:core.laneTips[1],alpha:Math.max(...sparks,0),sparks:sparks.length,count:r.geometry.drawRange.count,spacingRatio:Math.max(...gaps)/Math.min(...gaps)};
  };
  const draw=n=>{for(let i=0;i<n;i++){move(1/120);arena.draw(1/120,battle);}};
  let turn,hit,still,fading,done,point,rebound;
  batchDraw(arena,()=>{
   emit('dash',t.x,t.z,1);
   draw(14);
-  Object.assign(t,{vx:-7.5,vz:-2.1});
+  Object.assign(t,{vx:-2.1,vz:-7.5});
   draw(21);turn=snapshot();
   point=[t.x+t.vx/16,t.z+t.vz/16];
   emit('hit',...point,12);
