@@ -2,7 +2,7 @@
 <style>body{margin:0;background:#101927;color:#dfecf5;font:14px sans-serif}header{position:absolute;top:12px;left:16px;z-index:3;max-width:95vw}button{padding:8px;margin:3px}#stage{height:100vh}</style>
 <header>衝刺命中 → 終結連貫演出<br><button id="burst">爆裂</button><button id="over">越界</button><button id="extreme">極限</button><button id="terminal">同一步決勝</button><button id="step">前進80ms</button><button id="end">前進至落盤</button><button id="play">播放</button><button id="pause">暫停／繼續</button><button id="mute">靜音</button><button id="whole">全場</button></header><div id="stage"></div>
 <script type="module">
-import * as THREE from 'three';import{fixtureProfile,batchDraw}from'./render-profile.ts';import{Arena}from'/src/arena.ts';import{Sound}from'/src/audio.ts';import{BEYS}from'/src/catalog.ts';import{createBattle}from'/src/physics.ts';import{finishPlayback}from'/src/finish.ts';
+import * as THREE from 'three';import{fixtureProfile,batchDraw}from'./render-profile.ts';import{Arena}from'/src/arena.ts';import{Sound}from'/src/audio.ts';import{BEYS}from'/src/catalog.ts';import{createBattle}from'/src/physics.ts';import{finishDrama,finishPlayback,FINISH_RECOVERY}from'/src/finish.ts';
 const arena=new Arena(),sound=new Sound(),profile=fixtureProfile(arena);arena.attach(document.querySelector('#stage'),'battle');let battle=null,last=0,freeze=true,paused=false,beforeCamera=[],beforeFocus=[],rate=1,frames=[],peak=0,analyser,cached=false,snapshot='',stable=true;
 const ringId=arena.hitRing.geometry.uuid;
 const particleSample=(name,i)=>{const a=arena.particleGeometry.attributes[name];return [a.getX(i),a.getY(i),a.getZ(i)];};
@@ -30,8 +30,13 @@ window.chainMetrics=(withBounds=true)=>{
  const wakeMetrics={vertices:count,visible:wake.visible,tip,links:new Set(arena.models[1].userData.partLinks).size};
  const flightSparks=arena.particleGeometry.drawRange.count-arena.particles.length;
  const spark={before:beforeSpark,current:particleSample('color',0),flight:flightSparks?particleSample('position',arena.particles.length):null};
- const values={renderProfile:profile.info(),rate,cached,beforeCamera,beforeFocus,camera:arena.camera.position.toArray(),focus:arena.cameraFocus.toArray(),positions:arena.models.map(m=>m.position.toArray()),parts:arena.models.map(m=>m.userData.parts.map(p=>p.position.toArray())),time:arena.time,age:arena.time-arena.finishTime,elapsed:finishPlayback(arena.time-arena.finishTime,arena.finishRate),cueRates:[...sound.cues.keys()].map(s=>s.playbackRate.value),cues:sound.cues.size,tails:sound.impactTails.size,flightSparks,spark,particles:arena.particles.length,wave:arena.contactVfx.mesh.geometry.drawRange.count,hitPosition:arena.hitRing.position.toArray(),carried:arena.dashRibbons[0].visible,ringStable:ringId===arena.hitRing.geometry.uuid,geometryCount:arena.renderer.info.memory.geometries,frames,peak,stable:stable&&(!battle||snapshot===JSON.stringify(battle))};if(!withBounds)return values;
+ const values={renderProfile:profile.info(),rate,cached,beforeCamera,beforeFocus,camera:arena.camera.position.toArray(),focus:arena.cameraFocus.toArray(),positions:arena.models.map(m=>m.position.toArray()),parts:arena.models.map(m=>m.userData.parts.map(p=>p.position.toArray())),time:arena.time,age:arena.time-arena.finishTime,elapsed:finishPlayback(arena.time-arena.finishTime,arena.finishRate),cueRates:[...sound.cues.keys()].map(s=>s.playbackRate.value),cues:sound.cues.size,tails:sound.impactTails.size,flightSparks,spark,particles:arena.particles.length,wave:arena.contactVfx.mesh.geometry.drawRange.count,landingWave:arena.finishLandingWave,hitPosition:arena.hitRing.position.toArray(),carried:arena.dashRibbons[0].visible,ringStable:ringId===arena.hitRing.geometry.uuid,geometryCount:arena.renderer.info.memory.geometries,frames,peak,stable:stable&&(!battle||snapshot===JSON.stringify(battle))};if(!withBounds)return values;
  const bounds=new THREE.Box3(),v=new THREE.Vector3(),m=new THREE.Matrix4();arena.camera.updateMatrixWorld();const projection=new THREE.Matrix4().multiplyMatrices(arena.camera.projectionMatrix,arena.camera.matrixWorldInverse);for(const g of arena.models){g.updateMatrixWorld(true);g.traverse(o=>{if(!o.isMesh||!o.visible)return;const p=o.geometry.attributes.position;for(let instance=0;instance<(o.isInstancedMesh?o.count:1);instance++){if(o.isInstancedMesh){o.getMatrixAt(instance,m);m.premultiply(o.matrixWorld);}else m.copy(o.matrixWorld);m.premultiply(projection);for(let i=0;i<p.count;i++)bounds.expandByPoint(v.fromBufferAttribute(p,i).applyMatrix4(m));}});}
  return{...values,wake:wakeMetrics,bounds:[bounds.min.toArray(),bounds.max.toArray()]};
-};window.chainFrameCount=()=>frames.length;requestAnimationFrame(frame);
+};
+window.chainLanding=offset=>{
+ const target=finishDrama(battle.result.finish,0).landingAt+offset+(1-arena.finishRate)*FINISH_RECOVERY/2;
+ draw(Math.max(0,target-(arena.time-arena.finishTime)));
+};
+window.chainFrameCount=()=>frames.length;requestAnimationFrame(frame);
 </script></html>

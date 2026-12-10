@@ -77,6 +77,7 @@ interface Particle {
 const RIBBON_POINT = [0,0,1,0,1,1], RIBBON_SIDE = [-1,1,-1,1,1,-1];
 const DASH_WAKE_SEGMENTS = 21; // Leave 18 vertices per mark for its two arms and spark.
 const DASH_SECTION_SIZE = 5; // xyz and the horizontal normal, scaled through turns.
+const LANDING_TAIL = .34;
 type DashState = {at:number;x:number;z:number;grip:boolean;releaseAt?:number;impact?:{at:number;point:THREE.Vector3}};
 export function viewRange(radius: number, camera: THREE.PerspectiveCamera) {
   const halfFov=Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*Math.min(1,camera.aspect));
@@ -183,6 +184,8 @@ export class Arena {
   time = 0;
   finishTime = 0;
   private finishLanded=false;
+  private finishLandingWave=false;
+  private finishLandingPoints=Array.from({length:3},()=>new THREE.Vector3());
   private finishTint=new THREE.Color();
   private finishDashPlayer:0|1|null=null;
   private finishDashTint=new THREE.Color();
@@ -479,7 +482,7 @@ export class Arena {
     this.friction=this.friction.map((_,i)=>frictionFrame(1,0,0,i));
     this.launchAt=-Infinity;this.spinContactAt=-Infinity;this.renderer.domElement.dataset.spinContact="none";
     this.highlightImpactActive=false;
-    this.finishRate=1;this.finishShock=this.finishZoom=0;this.finishLanded=false;this.finishDashPlayer=null;this.finishImpactAt=-Infinity;
+    this.finishRate=1;this.finishShock=this.finishZoom=0;this.finishLanded=this.finishLandingWave=false;this.finishDashPlayer=null;this.finishImpactAt=-Infinity;
     this.hitPlayback.reset();this.hitRing.visible=false;
     (this.hitRing.material as THREE.MeshBasicMaterial).color.set("#b8f6ff");
     this.models.forEach(g=>{g.userData.lean={x:0,z:0};delete g.userData.stop;delete g.userData.renderRpm;delete g.userData.bodySpin;delete g.userData.finishSpin;g.userData.contact.reset();g.userData.effectHitAt=-Infinity;(g.userData.parts as THREE.Group[]).forEach(p=>{p.position.set(0,0,0);p.rotation.set(0,0,0);});});
@@ -543,9 +546,9 @@ export class Arena {
   private spinAngle(g:THREE.Group,source:number,finish=false){
     const key=finish?'finishSpin':'bodySpin';return(g.userData[key]=spinPhase(source,g.userData.renderRpm??1,g.userData[key])).angle;
   }
-  private drawBurstWake(index:number, model:THREE.Group, elapsed:number, landingAt:number) {
+  private drawBurstWake(index:number, model:THREE.Group, elapsed:number, approach:number, landingFade:number) {
     const origin=this.finishImpact;
-    const energy=THREE.MathUtils.smoothstep(elapsed,0,.065)*(1-THREE.MathUtils.smoothstep(elapsed,.7,landingAt));
+    const energy=THREE.MathUtils.smoothstep(elapsed,0,.065)*(1-.46*approach)*landingFade;
     const parts=model.userData.parts as THREE.Group[], links=model.userData.partLinks as number[];
     for(const [layer,ribbon] of [this.dashRibbons[index],this.motionRibbons[index]].entries()){
       const position=ribbon.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -555,14 +558,19 @@ export class Arena {
         const link=links[i];
         if(links.indexOf(link)!==i)continue;
         part.getWorldPosition(this.finishLift);
-        const tip=this.finishLift,dx=tip.x-origin.x,dz=tip.z-origin.z;
+        const tip=this.finishLift;
+        const contact=this.finishLandingWave?this.finishLandingPoints[link]:tip;
+        const dx=THREE.MathUtils.lerp(tip.x,contact.x,approach)-origin.x;
+        const dz=THREE.MathUtils.lerp(tip.z,contact.z,approach)-origin.z;
+        const ground=this.finishLandingWave?contact.y:stadiumSurface(Math.hypot(tip.x,tip.z))+.05;
+        const tipY=THREE.MathUtils.lerp(tip.y+.075,ground,approach);
         const length=Math.max(.02,Math.hypot(dx,dz)),nx=-dz/length,nz=dx/length;
         const bend=(link%2?-1:1)*Math.min(.43,length*.3);
         for(let segment=0;segment<8;segment++)for(let v=0;v<6;v++){
           const u=(segment+RIBBON_POINT[v])/8,arch=4*u*(1-u);
           const width=(layer?.032:.15)*(arch+u*.32)*energy*RIBBON_SIDE[v];
           const x=origin.x+dx*u+nx*(bend*arch+width),z=origin.z+dz*u+nz*(bend*arch+width);
-          const y=origin.y+(tip.y+.075-origin.y)*u+arch*(.22+link*.06);
+          const y=origin.y+(tipY-origin.y)*u+arch*(.22+link*.06);
           const mix=.25+.75*u,white=layer?.84:.12*u;
           const r=THREE.MathUtils.lerp(this.finishDashTint.r,this.finishTint.r,mix);
           const g=THREE.MathUtils.lerp(this.finishDashTint.g,this.finishTint.g,mix);
@@ -687,8 +695,8 @@ export class Arena {
     }
     return vertex;
   }
-  private drawFinishSparks(model:THREE.Group,kind:'burst'|'over'|'extreme',age:number,landingAt:number) {
-    const energy=THREE.MathUtils.smoothstep(age,0,.045)*(1-THREE.MathUtils.smoothstep(age,landingAt-.12,landingAt));
+  private drawFinishSparks(model:THREE.Group,kind:'burst'|'over'|'extreme',age:number,landingAt:number,approach:number,landingFade:number) {
+    const energy=THREE.MathUtils.smoothstep(age,0,.045)*landingFade;
     let slot=this.particles.length;
     if(energy<.01||slot>=360)return slot;
     const points=this.particleGeometry.getAttribute('position'),colors=this.particleGeometry.getAttribute('color');
@@ -701,37 +709,57 @@ export class Arena {
     const baseG=THREE.MathUtils.lerp(this.finishDashTint.g,this.finishTint.g,tint);
     const baseB=THREE.MathUtils.lerp(this.finishDashTint.b,this.finishTint.b,tint);
     const limit=innerWidth<700?6:9;
+    const bounce=Math.max(0,age-landingAt)/LANDING_TAIL;
     for(let part=0;part<(burst?parts.length:1);part++){
       if(burst&&links.indexOf(links[part])!==part)continue;
       const tip=burst?parts[part].getWorldPosition(this.finishLift):model.position;
+      const contact=this.finishLandingWave?this.finishLandingPoints[burst?links[part]:0]:tip;
+      const ground=this.finishLandingWave?contact.y:burst?stadiumSurface(Math.hypot(contact.x,contact.z))+.05:.13;
       for(let i=0;i<(burst?limit:limit*2)&&slot<360;i++){
         const stagger=(i*.618034+part*.19)%1,delay=stagger*(extreme?.085:.13);
         const travel=age-delay;
         if(travel<=0)continue;
         const phase=Math.min(1,travel/(landingAt-delay));
-        const spreadIn=THREE.MathUtils.smoothstep(travel,0,.18);
-        const u=phase**.72*(.65+.35*stagger);
-        const offset=Math.min(16.999,travel/landingAt*17);
-        const sample=Math.floor(offset),blend=offset-sample;
-        const handoff=THREE.MathUtils.smoothstep(travel,0,.085);
-        const x=THREE.MathUtils.lerp(origin.x,burst?tip.x:THREE.MathUtils.lerp(path.getX(sample),path.getX(sample+1),blend),burst?u:handoff);
-        const y=burst?THREE.MathUtils.lerp(origin.y,tip.y+.1,u)+.26*4*u*(1-u):THREE.MathUtils.lerp(origin.y,THREE.MathUtils.lerp(path.getY(sample),path.getY(sample+1),blend),handoff);
-        const z=THREE.MathUtils.lerp(origin.z,burst?tip.z:THREE.MathUtils.lerp(path.getZ(sample),path.getZ(sample+1),blend),burst?u:handoff);
-        const dx=burst?tip.x-origin.x:path.getX(sample+1)-path.getX(sample);
-        const dz=burst?tip.z-origin.z:path.getZ(sample+1)-path.getZ(sample);
-        const norm=Math.max(.04,Math.hypot(dx,dz));
-        const spread=(i%2?1:-1)*stagger*spreadIn*(extreme?.31:.54);
-        const sx=x-dz/norm*spread,sz=z+dx/norm*spread;
-        const floor=burst?stadiumSurface(Math.hypot(sx,sz)):Math.min(y,stadiumSurface(Math.hypot(sx,sz)));
-        const sy=Math.max(floor+.08,y+.045+spreadIn*stagger*(extreme?.77:burst?.42:.21));
-        const length=(extreme?.65:burst?.26:.41)*spreadIn*(1-phase*.65);
+        let sx:number,sy:number,sz:number,tx:number,ty:number,tz:number;
+        if(bounce>0){
+          const angle=burst?i*2.39996+part*.51:extreme?i*2.39996:Math.PI*(contact.x>0?1:0)+(stagger-.5)*2;
+          const vx=Math.cos(angle)*(burst?.52:extreme?.73:1.38);
+          const vz=Math.sin(angle)*(burst?.52:extreme?.65:1.08)+(extreme?.63:0);
+          const lift=(extreme?1.28:burst?.42:.22)*(.45+.55*stagger);
+          const reach=bounce*(2-bounce)*(.6+.4*stagger);
+          const tail=Math.max(0,bounce-.22),tailReach=tail*(2-tail)*(.6+.4*stagger);
+          sx=contact.x+vx*reach;sz=contact.z+vz*reach;
+          tx=contact.x+vx*tailReach;tz=contact.z+vz*tailReach;
+          sy=(burst?stadiumSurface(Math.hypot(sx,sz))+.05:ground)+lift*Math.sin(Math.PI*bounce);
+          ty=(burst?stadiumSurface(Math.hypot(tx,tz))+.05:ground)+lift*Math.sin(Math.PI*tail);
+        } else {
+          const spreadIn=THREE.MathUtils.smoothstep(travel,0,.18);
+          const u=phase**.72*(.65+.35*stagger);
+          const offset=Math.min(16.999,travel/landingAt*17);
+          const sample=Math.floor(offset),blend=offset-sample;
+          const handoff=THREE.MathUtils.smoothstep(travel,0,.085);
+          const x=THREE.MathUtils.lerp(origin.x,burst?tip.x:THREE.MathUtils.lerp(path.getX(sample),path.getX(sample+1),blend),burst?u:handoff);
+          const y=burst?THREE.MathUtils.lerp(origin.y,tip.y+.1,u)+.26*4*u*(1-u):THREE.MathUtils.lerp(origin.y,THREE.MathUtils.lerp(path.getY(sample),path.getY(sample+1),blend),handoff);
+          const z=THREE.MathUtils.lerp(origin.z,burst?tip.z:THREE.MathUtils.lerp(path.getZ(sample),path.getZ(sample+1),blend),burst?u:handoff);
+          const dx=burst?tip.x-origin.x:path.getX(sample+1)-path.getX(sample);
+          const dz=burst?tip.z-origin.z:path.getZ(sample+1)-path.getZ(sample);
+          const norm=Math.max(.04,Math.hypot(dx,dz));
+          const spread=(i%2?1:-1)*stagger*spreadIn*(extreme?.31:.54);
+          sx=THREE.MathUtils.lerp(x-dz/norm*spread,contact.x,approach);
+          sz=THREE.MathUtils.lerp(z+dx/norm*spread,contact.z,approach);
+          const floor=burst?stadiumSurface(Math.hypot(sx,sz)):Math.min(y,stadiumSurface(Math.hypot(sx,sz)));
+          const airY=Math.max(floor+.08,y+.045+spreadIn*stagger*(extreme?.77:burst?.42:.21));
+          sy=THREE.MathUtils.lerp(airY,ground,approach);
+          const length=(extreme?.65:burst?.26:.41)*spreadIn*(1-phase*.65)*(1-approach);
+          tx=sx-dx/norm*length;ty=sy+.12*phase*(1-approach);tz=sz-dz/norm*length;
+        }
         const brightness=THREE.MathUtils.smoothstep(phase,0,.12)*(.7+.3*stagger)*energy;
         const white=i%3===0?.88:.28;
         const red=(baseR+(1-baseR)*white)*brightness;
         const green=(baseG+(1-baseG)*white)*brightness;
         const blue=(baseB+(1-baseB)*white)*brightness;
         points.setXYZ(slot,sx,sy,sz);colors.setXYZ(slot,red,green,blue);
-        streaks.setXYZ(slot*2,sx,sy,sz);streaks.setXYZ(slot*2+1,sx-dx/norm*length,sy+.12*phase,sz-dz/norm*length);
+        streaks.setXYZ(slot*2,sx,sy,sz);streaks.setXYZ(slot*2+1,tx,ty,tz);
         streakColors.setXYZ(slot*2,red,green,blue);streakColors.setXYZ(slot*2+1,red*.24,green*.24,blue*.24);
         slot++;
       }
@@ -852,7 +880,7 @@ export class Arena {
     this.dashStates=this.dashStates.map((state,i)=>i===this.finishDashPlayer&&state?.impact?state:null);
     this.dashRibbons.forEach(r=>r.visible=false);
     this.finishTime = this.time;
-    this.finishLanded=false;
+    this.finishLanded=this.finishLandingWave=false;
     const result = b.result, kind = result.winner === null ? "draw" : result.finish;this.finishTint.set(FINISH_COLORS[kind]);
     (this.hitRing.material as THREE.MeshBasicMaterial).color.copy(this.finishTint);
     if(contact&&result.winner!==null&&(kind==='burst'||kind==='over'||kind==='extreme')) {
@@ -928,13 +956,19 @@ export class Arena {
     this.time += dt;
     const finishAge=Math.max(0,this.time-this.finishTime),finishElapsed=finishPlayback(finishAge,this.finishRate);
     const drama=finishDrama(battle?.result?.winner===null?'draw':battle?.result?.finish??'spin',finishElapsed,this.reduced);
+    const landingAge=finishElapsed-drama.landingAt;
+    const landingApproach=THREE.MathUtils.smoothstep(landingAge,-.17,0);
+    const chainedLanding=this.finishDashPlayer!==null&&drama.landingAt>0;
+    const landingFade=chainedLanding&&(landingAge<0||this.finishLandingWave||(!this.finishLanded&&landingAge<.15))
+      ?1-THREE.MathUtils.smoothstep(landingAge,.025,LANDING_TAIL):0;
     const hit=this.hitPlayback.sample(this.time,this.reduced);
     const spinShock=this.reduced?0:Math.max(0,1-(this.time-this.spinContactAt)/.24)*this.spinContactPower;
     const shock=battle?.result?Math.max(drama.shock,this.finishShock*(1-THREE.MathUtils.smoothstep(finishAge,0,.18))):Math.max(hit.shock,spinShock);
+    const ringPulse=shock*(chainedLanding&&landingAge>=0?landingFade*THREE.MathUtils.smoothstep(landingAge,0,.035):1);
     this.hitRing.visible=!!battle&&shock>0;
     this.hitRing.scale.setScalar(1+(1-shock)*6.8);
     const ringMaterial=this.hitRing.material as THREE.MeshBasicMaterial;
-    ringMaterial.opacity=shock*.9;
+    ringMaterial.opacity=ringPulse*.9;
     if(battle?.result&&this.finishDashPlayer!==null)
       ringMaterial.color.copy(this.finishDashTint).lerp(this.finishTint,THREE.MathUtils.smoothstep(finishElapsed,0,.24));
     const poses = battle?.tops.map((t, i) =>
@@ -1232,7 +1266,7 @@ export class Arena {
           t.dashUntil > battle!.time ? 0.95 : 0.28;
         const result=battle!.result,loser=result?.winner!=null&&result.winner!==i;
         if(loser&&result.finish==='burst'&&this.finishDashPlayer!==null&&!this.reduced){
-          this.drawBurstWake(i,g,finishElapsed,drama.landingAt);
+          this.drawBurstWake(i,g,finishElapsed,landingApproach,landingFade);
           return;
         }
         const departing=loser&&(result.finish==='over'||result.finish==='extreme');
@@ -1247,11 +1281,11 @@ export class Arena {
         const ribbonPath=departing?this.exitTrail.geometry.getAttribute('position').array:path;
         const ribbonPoints=departing?1+Math.ceil(Math.min(1,finishElapsed/Math.max(.01,drama.landingAt))*17):path.length/3;
         const exitWidth=result?.finish==='extreme'?(exitWake?.78:.45):(exitWake?.4:.24);
-        const headHeight=g.position.y+g.userData.effectHeight*modelScale;
+        const headHeight=THREE.MathUtils.lerp(g.position.y+g.userData.effectHeight*modelScale,.13,exitWake?landingApproach:0);
         for(let layer=0;layer<2;layer++){
         const ribbon=layer?this.motionRibbons[i]:this.dashRibbons[i],rp=ribbon.geometry.getAttribute("position") as THREE.BufferAttribute,rc=ribbon.geometry.getAttribute("color") as THREE.BufferAttribute,tint=ribbon.userData.tint as THREE.Color;
         const core=!!layer&&(dash.intensity>=.1||departing||carried>0);
-        const intensity=departing?drama.trail:carried>0?carried:layer&&!core?Math.min(.8,Math.max(0,(speed-.3)/4))*Math.min(1,pose.rpm):dash.intensity;
+        const intensity=departing?drama.trail*(exitWake?landingFade:1):carried>0?carried:layer&&!core?Math.min(.8,Math.max(0,(speed-.3)/4))*Math.min(1,pose.rpm):dash.intensity;
         ribbon.visible=!this.reduced&&!opening&&(departing||carried>0||!battle!.result)&&intensity>.01&&ribbonPoints>=2;
         let vertex=0;
         if(ribbon.visible)for(let segment=0;segment<ribbonPoints-1;segment++){
@@ -1261,7 +1295,8 @@ export class Arena {
           const len=Math.max(.001,Math.hypot(dx,dz));
           for(let v=0;v<6;v++){
             const point=segment+RIBBON_POINT[v],sign=RIBBON_SIDE[v],fade=(point/(ribbonPoints-1))**2;
-            const width=(.018+fade*(core?(exitWake?.16:.11):departing?exitWidth:layer?.22:.7)*fx.dash.width)*(layer?1:1+fx.dash.pulse*Math.sin(this.time*42-point*1.5))*intensity;
+            const taper=exitWake?1-.6*landingApproach*fade:1;
+            const width=(.018+fade*(core?(exitWake?.16:.11):departing?exitWidth:layer?.22:.7)*fx.dash.width)*(layer?1:1+fx.dash.pulse*Math.sin(this.time*42-point*1.5))*intensity*taper;
             const tip=last&&point===ribbonPoints-1;
             const x=tip?g.position.x:ribbonPath[point*3],y=tip?headHeight:ribbonPath[point*3+1],z=tip?g.position.z:ribbonPath[point*3+2];
             rp.setXYZ(vertex,x-dz/len*width*sign,y,z+dx/len*width*sign);
@@ -1341,25 +1376,31 @@ export class Arena {
         for(const target of targets){
           target.getWorldPosition(this.finishLift);
           const x=this.finishLift.x,z=this.finishLift.z,y=kind==='burst'?stadiumSurface(Math.hypot(x,z))+.05:.13;
-          if(this.finishDashPlayer!==null&&(kind==='burst'||kind==='over'||kind==='extreme'))this.contactVfx.emit({
-            time:this.time,x,z,height:y,
-            strength:kind==='extreme'?14:kind==='over'?10:7,nx:kind==='extreme'?0:Math.sign(x||1),nz:kind==='extreme'?1:0,
-            glance:0,color:fx.color,otherColor:FINISH_COLORS[kind],finish:kind,landing:true,
-          });
+          if(chainedLanding&&(kind==='burst'||kind==='over'||kind==='extreme')){
+            const link=kind==='burst'?g.userData.partLinks[g.userData.parts.indexOf(target)]:0;
+            this.finishLandingPoints[link].set(x,y,z);
+            this.contactVfx.emit({
+              time:this.time-landingAge,x,z,height:y,
+              strength:kind==='extreme'?14:kind==='over'?10:7,
+              nx:kind==='burst'?x-this.finishImpact.x:kind==='over'?Math.sign(x||1):0,
+              nz:kind==='burst'?z-this.finishImpact.z:kind==='extreme'?1:0,
+              glance:0,color:fx.color,otherColor:FINISH_COLORS[kind],finish:kind,landing:true,
+            });
+            continue;
+          }
           for(let j=0;j<count&&this.particles.length<360;j++){
             const angle=j*2.39996,speed=kind==='extreme'?3.2:1.8,life=.26+(j%4)*.035;
             const color=j%3?new THREE.Color(fx.color).lerp(this.finishTint,.5):new THREE.Color('#fff5d2'),slot=this.particles.length;
-            const chained=this.finishDashPlayer!==null;
-            const vx=Math.cos(angle)*speed-(chained&&kind==='over'?Math.sign(x)*1.9:0);
-            const vy=.65+(j%4)*.4+(chained&&kind==='extreme'?.85+(j%4)*.36:0);
+            const vx=Math.cos(angle)*speed;
+            const vy=.65+(j%4)*.4;
             const vz=Math.sin(angle)*speed+(kind==='extreme'?2.4:0);
-            const start=chained?.032:0,px=x+vx*start,py=y+vy*start,pz=z+vz*start;
-            pos.setXYZ(slot,px,py,pz);col.setXYZ(slot,color.r,color.g,color.b);
-            streak.setXYZ(slot*2,px,py,pz);streak.setXYZ(slot*2+1,x,y,z);
+            pos.setXYZ(slot,x,y,z);col.setXYZ(slot,color.r,color.g,color.b);
+            streak.setXYZ(slot*2,x,y,z);streak.setXYZ(slot*2+1,x,y,z);
             for(let end=0;end<2;end++)streakColors.setXYZ(slot*2+end,color.r,color.g,color.b);
-            this.particles.push({p:new THREE.Vector3(px,py,pz),v:new THREE.Vector3(vx,vy,vz),life,totalLife:life,owner:index,curl,color});
+            this.particles.push({p:new THREE.Vector3(x,y,z),v:new THREE.Vector3(vx,vy,vz),life,totalLife:life,owner:index,curl,color});
           }
         }
+        this.finishLandingWave=chainedLanding;
         if(kind==='burst')this.placeFloorRing(this.hitRing,g.position.x,g.position.z);
         else{this.hitRing.position.set(g.position.x,.115,g.position.z);this.hitRing.quaternion.copy(this.ringRotation);}
         const flare=this.impactFlashes.find(f=>f.userData.life<=0);
@@ -1367,9 +1408,8 @@ export class Arena {
       }
     }
     const result=battle?.result,kind=result?.finish;
-    const flight=!this.reduced&&this.finishDashPlayer!==null&&result?.winner!=null
-      &&(kind==='burst'||kind==='over'||kind==='extreme')&&finishElapsed<drama.landingAt;
-    const particleCount=flight?this.drawFinishSparks(this.models[1-result.winner!],kind,finishElapsed,drama.landingAt):this.particles.length;
+    const sparks=!this.reduced&&landingFade>.01&&result?.winner!=null&&(kind==='burst'||kind==='over'||kind==='extreme');
+    const particleCount=sparks?this.drawFinishSparks(this.models[1-result.winner!],kind,finishElapsed,drama.landingAt,landingApproach,landingFade):this.particles.length;
     this.particleGeometry.setDrawRange(0, particleCount);
     pos.needsUpdate = true;
     col.needsUpdate = true;
@@ -1379,7 +1419,7 @@ export class Arena {
       const age = finishElapsed;
       this.exitTrail.geometry.setDrawRange(0,Math.min(18,1+Math.floor(age/(battle.result.finish==="over"?.95:.55)*17)));
       this.exitTrail.visible = !this.reduced && ["over", "extreme"].includes(battle.result.finish) && age<1.2 && battle.result.winner!==null;
-      (this.exitTrail.material as THREE.LineBasicMaterial).opacity = .7*Math.max(0,1-age/1.2);
+      (this.exitTrail.material as THREE.LineBasicMaterial).opacity = .7*Math.max(0,1-age/1.2)*(chainedLanding?landingFade:1);
     }
     this.eventFlash = Math.max(0, this.eventFlash - dt);
     this.contactVfx.update(this.time,this.reduced||!battle||!!entry);

@@ -18,6 +18,17 @@ for(const mobile of [false,true])test(`${mobile?'手機':'桌機'}衝刺命中�
   }
   await page.screenshot({path:`artifacts/chain-${kind}-${mobile?'mobile':'desktop'}-v0140.png`});await page.waitForTimeout(140);expect((await metrics(page)).camera).toEqual(step.camera);expect((await metrics(page)).positions).toEqual(step.positions);
   for(let i=0;i<4;i++){await page.locator('#step').click();const next=await metrics(page);expect(next.bounds.every((v:number[])=>Math.abs(v[0])<1&&Math.abs(v[1])<1)).toBe(true);if(kind!=='burst'){const axis=kind==='over'?0:2;expect(next.spark.flight[axis]).toBeGreaterThan(step.spark.flight[axis]);}}
+  await page.evaluate(()=>(window as any).chainLanding(-.015));const arriving=await metrics(page);
+  expect(arriving.landingWave).toBe(false);expect(arriving.wake.visible).toBe(true);
+  await page.evaluate(()=>(window as any).chainLanding(.045));const landing=await metrics(page);
+  expect(landing.landingWave).toBe(true);expect(landing.wake.visible).toBe(true);
+  expect(landing.flightSparks).toBe(arriving.flightSparks);expect(landing.flightSparks).toBeGreaterThan(0);
+  expect(landing.wave).toBeGreaterThanOrEqual(kind==='burst'?2304:768);
+  expect(Math.hypot(...landing.spark.flight.map((value:number,axis:number)=>value-arriving.spark.flight[axis]))).toBeLessThan(.4);
+  if(kind==='over')expect(landing.spark.flight[0]).toBeLessThan(landing.hitPosition[0]);
+  if(kind==='extreme')expect(landing.spark.flight[1]).toBeGreaterThan(.28);
+  await page.evaluate(()=>(window as any).chainLanding(.36));const faded=await metrics(page);
+  expect(faded.flightSparks).toBe(0);expect(faded.wake.visible).toBe(false);
   await page.locator('#end').click();const end=await metrics(page);if(kind==='over')expect(end.positions[1][0]).toBeGreaterThan(5.4);if(kind==='extreme')expect(end.positions[1][2]).toBeCloseTo(5.65,2);if(kind==='burst')expect(new Set(end.parts[1].map((p:number[])=>p.join())).size).toBe(3);expect(end.bounds.every((v:number[])=>Math.abs(v[0])<1&&Math.abs(v[1])<1)).toBe(true);expect(end.stable).toBe(true);expect(end.ringStable).toBe(true);
  }
  await page.locator('#terminal').click();expect((await metrics(page)).rate).toBeLessThan(1);expect(errors).toEqual([]);

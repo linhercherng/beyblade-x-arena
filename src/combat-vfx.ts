@@ -59,7 +59,7 @@ export class ContactVfx {
    const radius=(profile.radius+travel*profile.growth)*scale*(band===0?1:.78);
    const width=(.064+.2*fade)*scale;
    const sweep=Math.PI*(column?2:profile.sweep);
-   const height=c.height+(column?.24+(travel*.85+band*.23):profile.rise*travel)*scale;
+   const height=c.height+(column?.04+travel*(1.08+band*.28):profile.rise*travel)*scale;
    this.tint.set(band===0?c.otherColor:c.color);
    for(let segment=0;segment<24;segment++)for(let v=0;v<6;v++){
     const point=segment+(v===2||v>=4?1:0),outer=v===1||v===2||v===4;
@@ -87,7 +87,7 @@ export class ContactVfx {
   let vertex=0;
   this.contacts=this.contacts.filter(c=>time-c.time<.48&&time>=c.time);
   if(!reduced)for(const c of this.contacts){
-   const age=Math.min(.48,time-c.time+(c.finish?.026:c.dash?.014:0));
+   const age=Math.min(.48,time-c.time+(c.landing?0:c.finish?.026:c.dash?.014:0));
    const wave=impactWave(age,c.strength),angle=Math.atan2(c.nz,c.nx),power=c.strength/14;
    const along=c.finish==='extreme'?1.25:c.finish==='over'?1.08:1;
    const across=c.finish==='extreme'?.34:c.finish==='over'?.52:1;
