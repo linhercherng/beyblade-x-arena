@@ -21,6 +21,9 @@ for(const mobile of [false,true])test(`${mobile?'手機':'桌機'}衝刺命中�
   await page.evaluate(()=>(window as any).chainLanding(-.015));const arriving=await metrics(page);
   expect(arriving.landingWave).toBe(false);expect(arriving.wake.visible).toBe(true);
   await page.evaluate(()=>(window as any).chainLanding(.045));const landing=await metrics(page);
+  expect(landing.age-arriving.age).toBeGreaterThan(landing.elapsed-arriving.elapsed+.02);
+  expect(landing.kick).toBeGreaterThan(.001);
+  expect(Math.hypot(...landing.focus.map((v:number,i:number)=>v-m.focus[i]))).toBeGreaterThan(.15);
   expect(landing.landingWave).toBe(true);expect(landing.wake.visible).toBe(true);
   expect(landing.flightSparks).toBe(arriving.flightSparks);expect(landing.flightSparks).toBeGreaterThan(0);
   expect(landing.wave).toBeGreaterThanOrEqual(kind==='burst'?2304:768);
@@ -34,7 +37,7 @@ for(const mobile of [false,true])test(`${mobile?'手機':'桌機'}衝刺命中�
  await page.locator('#terminal').click();expect((await metrics(page)).rate).toBeLessThan(1);expect(errors).toEqual([]);
 });
 test('終結音效從慢速恢復、交叉淡化，暫停與靜音取消殘留尾音',async({page})=>{
- const audioMetrics=()=>metrics(page,false);await page.goto(fixture+(process.env.CI?'&audio-only':''));await page.locator('#extreme').click();await expect.poll(async()=>(await audioMetrics()).cached).toBe(true);const start=await audioMetrics();expect(start.renderProfile.audioOnly).toBe(!!process.env.CI);expect(start.rate).toBeLessThan(1);expect(start.cached).toBe(true);await expect.poll(async()=>(await audioMetrics()).peak).toBeGreaterThan(.01);await expect.poll(async()=>(await audioMetrics()).cueRates[0]??1).toBe(1);expect((await audioMetrics()).peak).toBeLessThan(.95);
+ const audioMetrics=()=>metrics(page,false);await page.goto(fixture+(process.env.CI?'&audio-only':''));await page.locator('#extreme').click();await expect.poll(async()=>(await audioMetrics()).cached).toBe(true);const start=await audioMetrics();expect(start.renderProfile.audioOnly).toBe(!!process.env.CI);expect(start.rate).toBeLessThan(1);expect(start.cached).toBe(true);expect(start.cueRamps).toEqual([1,.48,1]);await expect.poll(async()=>(await audioMetrics()).peak).toBeGreaterThan(.01);await expect.poll(async()=>(await audioMetrics()).cueRates[0]??1).toBe(1);expect((await audioMetrics()).peak).toBeLessThan(.95);
  await page.locator('#extreme').click();await page.locator('#pause').click();await expect.poll(async()=>(await audioMetrics()).cues).toBe(0);expect((await audioMetrics()).tails).toBe(0);
  await page.locator('#burst').click();await page.locator('#mute').click();await expect.poll(async()=>(await audioMetrics()).cues).toBe(0);expect((await audioMetrics()).tails).toBe(0);
 });

@@ -4,7 +4,7 @@ import type{CountdownPlayback}from'./launch-countdown.ts';
 import {countdownSamples,openingSamples,COUNTDOWN_RATE,type CountdownCue} from './countdown-voice.ts';
 import {audioStatus} from "./audio-state.ts";
 import type { Battle, BattleEvent, Result } from "./physics.ts";
-import { cueSamples, FINISH_RECOVERY, type Cue } from "./finish.ts";
+import { cueSamples, FINISH_RECOVERY, LANDING_RAMP, LANDING_HOLD, LANDING_RELEASE, landingRampStart, type LandingBeat, type Cue } from "./finish.ts";
 import tracks from "./music-tracks.json" with {type:"json"};
 import { musicVolume, type MusicMode } from "./music-state.ts";
 import { impactProfile, impactSamples, musicLevel, contactFeedback } from "./impact.ts";
@@ -474,7 +474,7 @@ export class Sound {
     this.cues.clear();
     this.cuePans.clear();
   }
-  private playCue(kind: Cue, initialRate=1, slowReplay=false, cameraPan=0,identity?:BeyEffects,continueImpact=false) {
+  private playCue(kind: Cue, initialRate=1, slowReplay=false, cameraPan=0,identity?:BeyEffects,continueImpact=false,beat:LandingBeat|null=null) {
     if (!this.ready || !this.ctx || !this.sfx || this.muted) return;
     this.stopImpacts(continueImpact?.058:.015);
     this.replayAccent=null;
@@ -493,6 +493,15 @@ export class Sound {
     source.playbackRate.setValueAtTime(initialRate,now);
     source.playbackRate.setValueAtTime(initialRate,startAt);
     if(!slowReplay)source.playbackRate.linearRampToValueAtTime(1,startAt+FINISH_RECOVERY);
+    const replayRate=slowReplay?initialRate:1;
+    if(beat){
+      const start=startAt+landingRampStart(beat,slowReplay?1:initialRate)/replayRate;
+      const slow=start+LANDING_RAMP/replayRate,release=slow+LANDING_HOLD/replayRate;
+      source.playbackRate.setValueAtTime(replayRate,start);
+      source.playbackRate.linearRampToValueAtTime(beat.rate*replayRate,slow);
+      source.playbackRate.setValueAtTime(beat.rate*replayRate,release);
+      source.playbackRate.linearRampToValueAtTime(replayRate,release+LANDING_RELEASE/replayRate);
+    }
     const level=slowReplay?1.45:1.2;
     gain.gain.setValueAtTime(continueImpact||initialRate<1?0:level,now);
     if(continueImpact){
@@ -508,12 +517,13 @@ export class Sound {
     if(['burst','over','extreme','spin'].includes(kind))this.duckFriction(.4,.18);
     source.start(startAt);
     const duration=slowReplay?source.buffer.duration/initialRate:source.buffer.duration+(1-initialRate)*FINISH_RECOVERY/2;
-    this.duckMusic(slowReplay?.12:.25,.008+duration);
+    const landingDelay=beat?(1-beat.rate)*(LANDING_RAMP/2+LANDING_HOLD+LANDING_RELEASE/2)/replayRate:0;
+    this.duckMusic(slowReplay?.12:.25,.008+duration+landingDelay);
   }
-  finish(result: Result, initialRate=1, slowReplay=false, cameraPan=0,battle?:Battle) {
+  finish(result: Result, initialRate=1, slowReplay=false, cameraPan=0,battle?:Battle,beat:LandingBeat|null=null) {
     const kind=result.winner===null?'draw':result.finish;
     const handoff=!slowReplay&&this.dashImpact!==null&&(kind==='burst'||kind==='over'||kind==='extreme');
-    this.playCue(kind,initialRate,slowReplay,cameraPan,battle&&result.winner!==null?beyEffects(battle.tops[1-result.winner].bey):undefined,handoff);
+    this.playCue(kind,initialRate,slowReplay,cameraPan,battle&&result.winner!==null?beyEffects(battle.tops[1-result.winner].bey):undefined,handoff,beat);
     if(!slowReplay)this.speakVoice(this.announcementBuffers.get(kind),undefined,handoff?.064:0);
   }
   private duckMusic(level:number,hold:number,release=.12){

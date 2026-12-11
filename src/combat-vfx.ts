@@ -82,12 +82,12 @@ export class ContactVfx {
   }
   return vertex;
  }
- update(time:number,reduced=false){
+ update(time:number,reduced=false,landingTime=time){
   if(!this.contacts.length&&!this.mesh.visible)return;
   let vertex=0;
-  this.contacts=this.contacts.filter(c=>time-c.time<.48&&time>=c.time);
+  this.contacts=this.contacts.filter(c=>{const now=c.landing?landingTime:time;return now-c.time<.48&&now>=c.time;});
   if(!reduced)for(const c of this.contacts){
-   const age=Math.min(.48,time-c.time+(c.landing?0:c.finish?.026:c.dash?.014:0));
+   const age=Math.min(.48,(c.landing?landingTime:time)-c.time+(c.landing?0:c.finish?.026:c.dash?.014:0));
    const wave=impactWave(age,c.strength),angle=Math.atan2(c.nz,c.nx),power=c.strength/14;
    const along=c.finish==='extreme'?1.25:c.finish==='over'?1.08:1;
    const across=c.finish==='extreme'?.34:c.finish==='over'?.52:1;

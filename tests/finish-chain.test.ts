@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {DashHitPlayback} from "../src/dash-hit.ts";
-import {finishPlayback,cueSamples} from "../src/finish.ts";
+import {finishPlayback,finishLandingBeat,landingRampStart,LANDING_RAMP,LANDING_HOLD,LANDING_RELEASE,cueSamples} from "../src/finish.ts";
 import {createBattle} from "../src/physics.ts";
 import {BEYS} from "../src/catalog.ts";
 const make=()=>createBattle(BEYS[0],BEYS[1],[{power:1,lane:0,angle:0},{power:1,lane:0,angle:0}],1);
@@ -28,6 +28,18 @@ test("終結播放從命中速度連續恢復，音訊與動畫共用線性速�
   assert.ok(finishPlayback(2.3,rate)>2.2);
  }
  assert.equal(finishPlayback(.2,1),.2);
+ for(const kind of ['burst','over','extreme'] as const){
+  const beat=finishLandingBeat(kind)!;
+  for(const rate of [.35,1]){
+   const rampEnd=landingRampStart(beat,rate)+LANDING_RAMP,holdEnd=rampEnd+LANDING_HOLD;
+   const sceneTime=(age:number)=>finishPlayback(age,rate,beat);
+   assert.ok(sceneTime(rampEnd)<beat.at&&sceneTime(holdEnd)>beat.at);
+   assert.ok(Math.abs((sceneTime(holdEnd)-sceneTime(rampEnd))/LANDING_HOLD-beat.rate)<1e-8);
+   const recovery=holdEnd+LANDING_RELEASE;
+   assert.ok(Math.abs(sceneTime(recovery+.01)-sceneTime(recovery)-.01)<1e-8);
+  }
+  assert.equal(finishLandingBeat(kind,true),null);
+ }
 });
 test("側盤、極限落盤與爆裂零件落地在動畫時點有獨立衝擊聲",()=>{
  const rate=48000,rms=(s:Float32Array,a:number,b:number)=>Math.sqrt(s.subarray(a*rate,b*rate).reduce((sum,v)=>sum+v*v,0)/((b-a)*rate));

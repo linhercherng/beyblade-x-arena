@@ -9,7 +9,7 @@ import { dashVisual, hasRail, railLatch } from "./dash.ts";
 import { DashHitPlayback, dashContactPlayer, hitZoomFactor } from "./dash-hit.ts";
 import { ContactVfx } from './combat-vfx.ts';
 import { combatFrame, combatDistance, combatTurn } from './combat-camera.ts';
-import { exitPose, burstPose, finishPlayback, finishDrama, FINISH_COLORS } from "./finish.ts";
+import { exitPose, burstPose, finishPlayback, finishDrama, finishLandingBeat, FINISH_COLORS, type LandingBeat } from "./finish.ts";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { Bey } from "./catalog.ts";
 import { BEYS,TYPE } from "./catalog.ts";
@@ -192,6 +192,9 @@ export class Arena {
   private finishImpact=new THREE.Vector3();
   private finishImpactAt=-Infinity;
   finishRate = 1;
+  finishBeat: LandingBeat | null = null;
+  get finishElapsed() { return finishPlayback(this.time-this.finishTime,this.finishRate,this.finishBeat); }
+  private finishFraming=Array.from({length:4},()=>new THREE.Vector3());
   finishShock = 0;
   finishZoom = 0;
   finishCameraPosition = new THREE.Vector3();
@@ -482,7 +485,7 @@ export class Arena {
     this.friction=this.friction.map((_,i)=>frictionFrame(1,0,0,i));
     this.launchAt=-Infinity;this.spinContactAt=-Infinity;this.renderer.domElement.dataset.spinContact="none";
     this.highlightImpactActive=false;
-    this.finishRate=1;this.finishShock=this.finishZoom=0;this.finishLanded=this.finishLandingWave=false;this.finishDashPlayer=null;this.finishImpactAt=-Infinity;
+    this.finishRate=1;this.finishBeat=null;this.finishShock=this.finishZoom=0;this.finishLanded=this.finishLandingWave=false;this.finishDashPlayer=null;this.finishImpactAt=-Infinity;
     this.hitPlayback.reset();this.hitRing.visible=false;
     (this.hitRing.material as THREE.MeshBasicMaterial).color.set("#b8f6ff");
     this.models.forEach(g=>{g.userData.lean={x:0,z:0};delete g.userData.stop;delete g.userData.renderRpm;delete g.userData.bodySpin;delete g.userData.finishSpin;g.userData.contact.reset();g.userData.effectHitAt=-Infinity;(g.userData.parts as THREE.Group[]).forEach(p=>{p.position.set(0,0,0);p.rotation.set(0,0,0);});});
@@ -515,7 +518,7 @@ export class Arena {
       const margin=b.result?.finish==="burst"?1.62:.8;
       const ground=stadiumSurface(Math.hypot(p.x,p.z))+.065;
       const flight=b.result?.winner!==null&&b.result?.winner!==i&&["over","extreme"].includes(b.result?.finish??"")
-        ?exitPose(b.result!.finish as "over"|"extreme",finishPlayback(this.time-this.finishTime,this.finishRate),{x:p.x,y:ground,z:p.z}):{x:p.x,y:ground,z:p.z};
+        ?exitPose(b.result!.finish as "over"|"extreme",this.finishElapsed,{x:p.x,y:ground,z:p.z}):{x:p.x,y:ground,z:p.z};
       radius=Math.max(radius,Math.hypot(flight.x-focus.x,flight.y+.35-focus.y,flight.z-focus.z)+margin);
       const state=this.dashStates[i];
       if(!b.result&&state&&(state.grip||state.releaseAt!==undefined)&&railLatch(this.time-state.at,Infinity,state.releaseAt===undefined?0:this.time-state.releaseAt)>0)
@@ -868,7 +871,9 @@ export class Arena {
     this.models.forEach(g=>delete g.userData.finishSpin);
     const contact=this.hitPlayback.handoff(b,this.time,this.reduced)?this.hitPlayback.contact:null;
     const hit=this.hitPlayback.sample(this.time,this.reduced);
-    const drama=finishDrama(b.result.winner===null?'draw':b.result.finish,0,this.reduced);
+    const kind=b.result.winner===null?'draw':b.result.finish;
+    const drama=finishDrama(kind,0,this.reduced);
+    this.finishBeat=finishLandingBeat(kind,this.reduced);
     this.finishRate=contact?Math.max(.35,Math.min(drama.rate,.6,hit.scale)):drama.rate;
     this.finishShock=contact?hit.shock:0;this.finishZoom=contact?hit.zoom:0;
     this.finishDashPlayer=contact?.player??null;
@@ -881,7 +886,7 @@ export class Arena {
     this.dashRibbons.forEach(r=>r.visible=false);
     this.finishTime = this.time;
     this.finishLanded=this.finishLandingWave=false;
-    const result = b.result, kind = result.winner === null ? "draw" : result.finish;this.finishTint.set(FINISH_COLORS[kind]);
+    const result = b.result;this.finishTint.set(FINISH_COLORS[kind]);
     (this.hitRing.material as THREE.MeshBasicMaterial).color.copy(this.finishTint);
     if(contact&&result.winner!==null&&(kind==='burst'||kind==='over'||kind==='extreme')) {
       const {x,z}=contact.event,player=contact.player,loser=b.tops[1-result.winner];
@@ -954,7 +959,7 @@ export class Arena {
     cameraDt = dt,
   ) {
     this.time += dt;
-    const finishAge=Math.max(0,this.time-this.finishTime),finishElapsed=finishPlayback(finishAge,this.finishRate);
+    const finishAge=Math.max(0,this.time-this.finishTime),finishElapsed=this.finishElapsed;
     const drama=finishDrama(battle?.result?.winner===null?'draw':battle?.result?.finish??'spin',finishElapsed,this.reduced);
     const landingAge=finishElapsed-drama.landingAt;
     const landingApproach=THREE.MathUtils.smoothstep(landingAge,-.17,0);
@@ -1074,47 +1079,6 @@ export class Arena {
       base.x+=look.x-oldX;base.y+=look.y-oldY;base.z+=look.z-oldZ;
       if(trackingRange!==null)base.set(look.x+Math.sin(az+.4)*trackingRange,look.y+Math.max(3.2,trackingRange*.45),look.z+Math.cos(az+.4)*trackingRange);
     }
-    let finishPoints:{x:number;y:number;z:number}[]|null=null;
-    if(battle?.result&&battle.result.winner!==null&&drama.landingAt>0&&this.closeUp&&this.replayView==='auto'){
-      const winner=poses![battle.result.winner],loser=poses![1-battle.result.winner],kind=battle.result.finish;
-      const ground=stadiumSurface(Math.hypot(loser.x,loser.z))+.065;
-      const flight=exitFinish?exitPose(kind as 'over'|'extreme',finishElapsed,{x:loser.x,y:ground,z:loser.z}):{x:loser.x,y:ground,z:loser.z};
-      look.set((winner.x+flight.x*2)/3,flight.y*.4+.25,(winner.z+flight.z*2)/3);
-      finishPoints=[{x:winner.x,y:stadiumSurface(Math.hypot(winner.x,winner.z))+.34,z:winner.z},{x:flight.x,y:flight.y+.34,z:flight.z}];
-      if(kind==='burst'){
-        const spread=.9*(1-Math.pow(1-Math.min(1,finishElapsed/1.25),3)),height=ground+.4+Math.sin(Math.PI*Math.min(1,finishElapsed/1.25))*.7;
-        for(const [x,z] of [[-spread,0],[spread,0],[0,-spread],[0,spread]])finishPoints.push({x:loser.x+x,y:height,z:loser.z+z});
-      }
-      const turn=(kind==='burst'?az+.4:kind==='over'?Math.sign(loser.x||1)*.95:-.65)+drama.orbit;
-      const elevation=Math.atan(Math.max(this.camera.aspect<.8?.65:0,drama.elevation)),c=Math.cos(elevation);
-      this.combatNormal.set(Math.sin(turn)*c,Math.sin(elevation),Math.cos(turn)*c);
-      const range=combatDistance(finishPoints,look,this.combatNormal,this.camera.fov,this.camera.aspect)*1.04;
-      base.copy(this.combatNormal).multiplyScalar(range).add(look);
-    }
-    if(battle&&this.replayView==='top'){look.set(0,.2,0);base.set(.001,viewRange(6.5,this.camera),.001);}
-    else if(battle&&this.replayView==='side'){const radius=base.distanceTo(look);base.set(look.x+Math.sin(az+.4)*radius,2,look.z+Math.cos(az+.4)*radius);}
-    const snapCamera=this.cameraSnap,cameraBlend = snapCamera?1:damping(cameraDt, this.highlightShot?12:8);
-    this.cameraSnap=false;
-    if(!snapCamera&&cameraDt>0&&battle?.result && (this.finishRate<1||this.finishDashPlayer!==null) && finishAge<.36) {
-      const blend=THREE.MathUtils.smoothstep(finishAge,0,.36);
-      this.camera.position.lerpVectors(this.finishCameraPosition,base,blend);
-      this.cameraFocus.lerpVectors(this.finishCameraFocus,look,blend);
-    } else {
-      this.camera.position.lerp(base, cameraBlend);
-      this.cameraFocus.lerp(look, cameraBlend);
-    }
-    const framedPoints=combatPoints??(cameraDt>0?finishPoints:null);
-    if(framedPoints){
-      this.combatNormal.copy(this.camera.position).sub(this.cameraFocus).normalize();
-      const required=combatDistance(framedPoints,this.cameraFocus,this.combatNormal,this.camera.fov,this.camera.aspect);
-      if(this.camera.position.distanceTo(this.cameraFocus)<required)this.camera.position.copy(this.combatNormal).multiplyScalar(required).add(this.cameraFocus);
-    } else if(battle&&cameraDt>0)this.fitHighlight(battle,poses!);
-    this.camera.lookAt(this.cameraFocus);
-    this.shakeAge += dt;
-    const kick = impactShake(this.shakeAge, this.shake, this.reduced);
-    const terminalKick=drama.shock*Math.sin(finishElapsed*65)*.009;
-    this.camera.rotateY(THREE.MathUtils.clamp(kick.x+terminalKick,-.014,.014));
-    this.camera.rotateX(THREE.MathUtils.clamp(kick.y+terminalKick*.6,-.014,.014));
     this.models.forEach((g, i) => {
       const t = battle?.tops[i];
       this.traitRings[i].visible=false;
@@ -1218,7 +1182,6 @@ export class Arena {
           stadiumNormal(pose.x,pose.z,this.frictionNormal);this.frictionUp.set(0,1,0).applyQuaternion(g.quaternion);
           const tilt=Math.acos(THREE.MathUtils.clamp(this.frictionUp.dot(this.frictionNormal),-1,1));
           this.friction[i]=frictionFrame(pose.rpm,tilt,pose.rotation,i,resting?(this.reduced?2:finishElapsed):null,g.userData.stop?.rpm??0,fx.rubber?'rubber':fx.metal?'metal':'plastic');
-          this.friction[i].pan=this.soundPan(g.position.x,g.position.z);
         }
         const terminal=battle!.result?finishAccent(fx,battle!.result.finish,finishElapsed,this.reduced):null,drive=Math.max(dash.intensity,terminal?.glow??0),modelScale=(g.userData.contact as BowlContact).scale;
         aura.visible=!this.reduced&&!opening&&(terminal?terminal.glow>0:pose.rpm>.08);
@@ -1331,6 +1294,64 @@ export class Arena {
         });
       }
     });
+    let finishPoints:THREE.Vector3[]|null=null;
+    const winner=battle?.result?.winner;
+    if(winner!=null&&drama.landingAt>0&&this.closeUp&&this.replayView==='auto'){
+      const kind=battle!.result!.finish,loser=this.models[1-winner];
+      const first=this.finishFraming[0].copy(this.models[winner].position);
+      first.y+=.3;finishPoints=[first];
+      if(kind==='burst'){
+        const parts=loser.userData.parts as THREE.Group[],links=loser.userData.partLinks as number[];
+        for(let i=0;i<parts.length;i++){
+          if(links.indexOf(links[i])===i)finishPoints.push(parts[i].getWorldPosition(this.finishFraming[finishPoints.length]));
+        }
+      } else {
+        const target=this.finishFraming[1].copy(loser.position);
+        target.y+=.28;finishPoints.push(target);
+      }
+      look.copy(finishPoints[1]);
+      // The leading fragment stays prominent while the rest of the burst remains framed.
+      for(let i=2;i<finishPoints.length;i++)look.lerp(finishPoints[i],.19);
+      look.lerp(first,(kind==='burst'?.26:kind==='over'?.3:.27)-landingApproach*.12);
+      const side=Math.sign(loser.position.x||1);
+      const turn=(kind==='burst'?az+.4:kind==='over'?side*.95:-.65)+drama.orbit+landingApproach*(kind==='over'?side*.16:.10);
+      const slope=drama.elevation+landingApproach*(kind==='burst'?.17:kind==='extreme'?-.09:0);
+      const elevation=Math.atan(Math.max(this.camera.aspect<.8?.65:0,slope)),c=Math.cos(elevation);
+      this.combatNormal.set(Math.sin(turn)*c,Math.sin(elevation),Math.cos(turn)*c);
+      const range=combatDistance(finishPoints,look,this.combatNormal,this.camera.fov,this.camera.aspect)*1.08;
+      base.copy(this.combatNormal).multiplyScalar(range).add(look);
+    }
+    if(battle&&this.replayView==='top'){look.set(0,.2,0);base.set(.001,viewRange(6.5,this.camera),.001);}
+    else if(battle&&this.replayView==='side'){const radius=base.distanceTo(look);base.set(look.x+Math.sin(az+.4)*radius,2,look.z+Math.cos(az+.4)*radius);}
+    const snapCamera=this.cameraSnap,cameraBlend=snapCamera?1:damping(cameraDt,finishPoints?14:this.highlightShot?12:8);
+    this.cameraSnap=false;
+    if(!snapCamera&&cameraDt>0&&battle?.result&&(this.finishRate<1||this.finishDashPlayer!==null)&&finishAge<.36){
+      const blend=THREE.MathUtils.smoothstep(finishAge,0,.36);
+      this.camera.position.lerpVectors(this.finishCameraPosition,base,blend);
+      this.cameraFocus.lerpVectors(this.finishCameraFocus,look,blend);
+    } else {
+      this.camera.position.lerp(base,cameraBlend);
+      this.cameraFocus.lerp(look,cameraBlend);
+    }
+    const framedPoints=combatPoints??(cameraDt>0?finishPoints:null);
+    if(framedPoints){
+      this.combatNormal.copy(this.camera.position).sub(this.cameraFocus).normalize();
+      const required=combatDistance(framedPoints,this.cameraFocus,this.combatNormal,this.camera.fov,this.camera.aspect);
+      if(this.camera.position.distanceTo(this.cameraFocus)<required)this.camera.position.copy(this.combatNormal).multiplyScalar(required).add(this.cameraFocus);
+    } else if(battle&&cameraDt>0)this.fitHighlight(battle,poses!);
+    this.camera.lookAt(this.cameraFocus);
+    this.shakeAge+=dt;
+    const kick=impactShake(this.shakeAge,this.shake,this.reduced);
+    const terminalKick=landingAge<0?drama.shock*Math.sin(finishElapsed*65)*.009:0;
+    const beat=this.finishBeat,landingActive=this.finishLanded?this.finishLandingWave:landingAge<.15;
+    const landKick=beat&&landingActive&&landingAge>=0&&landingAge<.18
+      ?Math.sin(landingAge*beat.frequency)*(1-landingAge/.18)**2:0;
+    const mirror=battle?.result?.finish==='over'&&winner!=null?Math.sign(this.models[1-winner].position.x||1):1;
+    this.camera.rotateY(THREE.MathUtils.clamp(kick.x+terminalKick+landKick*(beat?.yaw??0)*mirror,-.014,.014));
+    this.camera.rotateX(THREE.MathUtils.clamp(kick.y+terminalKick*.6+landKick*(beat?.pitch??0),-.014,.014));
+    for(let i=0;i<this.friction.length;i++)if(this.friction[i].phase!=='off'){
+      const {x,z}=this.models[i].position;this.friction[i].pan=this.soundPan(x,z);
+    }
     if (!battle) {this.trails.forEach((l) => (l.visible = false));this.dashRibbons.forEach(r=>r.visible=false);this.motionRibbons.forEach(r=>r.visible=false);}
     this.particles = this.particles.filter((p) => p.life > dt);
     const pos = this.particleGeometry.getAttribute(
@@ -1380,7 +1401,7 @@ export class Arena {
             const link=kind==='burst'?g.userData.partLinks[g.userData.parts.indexOf(target)]:0;
             this.finishLandingPoints[link].set(x,y,z);
             this.contactVfx.emit({
-              time:this.time-landingAge,x,z,height:y,
+              time:this.finishTime+drama.landingAt,x,z,height:y,
               strength:kind==='extreme'?14:kind==='over'?10:7,
               nx:kind==='burst'?x-this.finishImpact.x:kind==='over'?Math.sign(x||1):0,
               nz:kind==='burst'?z-this.finishImpact.z:kind==='extreme'?1:0,
@@ -1400,7 +1421,7 @@ export class Arena {
             this.particles.push({p:new THREE.Vector3(x,y,z),v:new THREE.Vector3(vx,vy,vz),life,totalLife:life,owner:index,curl,color});
           }
         }
-        this.finishLandingWave=chainedLanding;
+        this.finishLandingWave=true;
         if(kind==='burst')this.placeFloorRing(this.hitRing,g.position.x,g.position.z);
         else{this.hitRing.position.set(g.position.x,.115,g.position.z);this.hitRing.quaternion.copy(this.ringRotation);}
         const flare=this.impactFlashes.find(f=>f.userData.life<=0);
@@ -1422,7 +1443,7 @@ export class Arena {
       (this.exitTrail.material as THREE.LineBasicMaterial).opacity = .7*Math.max(0,1-age/1.2)*(chainedLanding?landingFade:1);
     }
     this.eventFlash = Math.max(0, this.eventFlash - dt);
-    this.contactVfx.update(this.time,this.reduced||!battle||!!entry);
+    this.contactVfx.update(this.time,this.reduced||!battle||!!entry,this.finishTime+finishElapsed);
     this.renderer.render(this.scene, this.camera);
     this.needsRender=false;
   }

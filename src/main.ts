@@ -1285,7 +1285,7 @@ function frame(time: number) {
       finishStart = time;
       const finishRate=arena?.finish(battle) ?? 1;
       const r = battle.result, f = FINISH[r.finish];
-      sound.finish(r,finishRate,false,0,battle);
+      sound.finish(r,finishRate,false,0,battle,arena?.finishBeat);
       const winnerLabel = r.winner === 0 ? "1P" : match?.mode === "cpu" ? "CPU" : "2P";
       const kind = r.winner === null ? "draw" : r.finish;
       const before = match?.scores ?? [0, 0], after = scorePreview(r, before);
@@ -1305,9 +1305,9 @@ function frame(time: number) {
       for(const event of frame.events){const dashHit=arena?.event(event,frame.battle,event.dashPlayer)??false;sound.event(event,dashHit,arena?.soundPan(event.x,event.z),frame.battle);}
       if(frame.phase==="finish"&&!highlightFinishing){
         highlightFinishing=true;arena?.showHighlightFinish(frame.battle);
-        const shot=byId("highlight-shot");if(shot)shot.textContent="終結追蹤鏡位 · 0.55× 慢動作";
+        const shot=byId("highlight-shot");if(shot)shot.textContent="終結追蹤鏡位 · 落盤慢動作";
       }
-      if(frame.phase==="finish"&&frame.hold!=="finish"&&!highlightFinishSound){highlightFinishSound=true;sound.finish(frame.battle.result!,HIGHLIGHT_RATE,true,pan,frame.battle);}
+      if(frame.phase==="finish"&&frame.hold!=="finish"&&!highlightFinishSound){highlightFinishSound=true;sound.finish(frame.battle.result!,HIGHLIGHT_RATE,true,pan,frame.battle,arena?.finishBeat);}
       const moment=byId("highlight-moment"),label=highlightPrompt(battle.result!.finish,frame.hold,frame.phase==="finish",frame.impact?.dashPlayer!=null);
       if(moment&&moment.textContent!==label)moment.textContent=label;
       const panel=byId("highlight-panel"),momentState=frame.hold??"";

@@ -34,6 +34,7 @@ test('三種終結精彩重播具追擊與終結鏡位，插值與暫停連續�
   expect(flight.ribbons.filter((r:any)=>r.visible).length).toBeGreaterThanOrEqual(2);
   expect(flight.flightSparks).toBeGreaterThan(0);expect(flight.flightSparks).toBeLessThanOrEqual(27);
   const landing=await page.evaluate(()=>{const w=window as any;w.highlightLanding();return w.highlightFinishMetrics();});expect(landing.landed).toBe(true);expect(landing.flightSparks).toBeGreaterThan(0);expect(landing.flightSparks).toBeLessThanOrEqual(27);expect(landing.ribbons[landing.loser].visible).toBe(true);expect(landing.wave).toBeGreaterThanOrEqual(kind==='burst'?2304:768);expect(landing.wave).toBeLessThanOrEqual(5760);expect(landing.waveId).toBe(chain.waveId);expect(landing.particles+landing.flightSparks).toBeLessThanOrEqual(360);
+  expect(landing.clock-landing.elapsed).toBeGreaterThan(.025);
   await page.screenshot({path:`artifacts/highlight-${kind}-landing-v0480.png`});
   await page.locator('#end').click();const done=await metrics(page);expect(done.sourceStable).toBe(true);expect(done.geometryStable).toBe(true);expect(done.size).toBeLessThanOrEqual(92);
  }

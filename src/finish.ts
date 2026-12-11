@@ -5,6 +5,19 @@ export type Cue = Finish | "draw" | "victory" | "defeat";
 export const FINISH_COLORS = { spin: "#b6f55b", burst: "#ffbc56", over: "#68dbff", extreme: "#ff634c", draw: "#b9c9d7" };
 export const FINISH_RECOVERY = .22;
 const LANDING_TIME = {burst:1.17,over:.95,extreme:.55} as const;
+export const LANDING_RAMP=.045, LANDING_HOLD=.085, LANDING_RELEASE=.10;
+const LANDING_BEATS = {
+  burst: {at:LANDING_TIME.burst,rate:.59,yaw:.006,pitch:.006,frequency:86},
+  over: {at:LANDING_TIME.over,rate:.64,yaw:.012,pitch:.004,frequency:56},
+  extreme: {at:LANDING_TIME.extreme,rate:.48,yaw:.004,pitch:.013,frequency:44},
+} as const;
+export type LandingBeat = (typeof LANDING_BEATS)[keyof typeof LANDING_BEATS];
+export function finishLandingBeat(kind:Finish|'draw',reduced=false):LandingBeat|null {
+  return reduced||kind==='spin'||kind==='draw'?null:LANDING_BEATS[kind];
+}
+export function landingRampStart(beat:LandingBeat,initialRate:number) {
+  return beat.at-.06+(1-initialRate)*FINISH_RECOVERY/2;
+}
 export function finishDrama(kind:Finish|'draw',age:number,reduced=false){
   if(reduced||kind==='spin'||kind==='draw')return{rate:1,orbit:0,elevation:.75,shock:0,trail:0,landingAt:-1};
   const t=Math.max(0,Number.isFinite(age)?age:0),landingAt=LANDING_TIME[kind];
@@ -15,9 +28,14 @@ export function finishDrama(kind:Finish|'draw',age:number,reduced=false){
     shock:Math.max(Math.max(0,1-t/.24)*(kind==='over'?.45:1),landing),
     trail:kind==='burst'?0:Math.max(0,1-t/1.25),landingAt};
 }
-export function finishPlayback(age: number, initialRate=1) {
+export function finishPlayback(age: number, initialRate=1, beat:LandingBeat|null=null) {
   const t=Math.max(0,age),ramp=Math.min(t,FINISH_RECOVERY);
-  return t-(1-initialRate)*(ramp-ramp*ramp/(2*FINISH_RECOVERY));
+  const elapsed=t-(1-initialRate)*(ramp-ramp*ramp/(2*FINISH_RECOVERY));
+  if(!beat)return elapsed;
+  const local=Math.max(0,t-landingRampStart(beat,initialRate));
+  const inRamp=Math.min(LANDING_RAMP,local),hold=Math.min(LANDING_HOLD,Math.max(0,local-LANDING_RAMP));
+  const outRamp=Math.min(LANDING_RELEASE,Math.max(0,local-LANDING_RAMP-LANDING_HOLD));
+  return elapsed-(1-beat.rate)*(inRamp*inRamp/(2*LANDING_RAMP)+hold+outRamp-outRamp*outRamp/(2*LANDING_RELEASE));
 }
 export function exitPose(kind: "over" | "extreme", age: number, origin: {x:number;y:number;z:number}, reduced=false) {
   const u = reduced ? 1 : Math.max(0, Math.min(1, age / (kind === "over" ? .95 : .55)));
