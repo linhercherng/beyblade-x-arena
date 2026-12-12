@@ -7,7 +7,7 @@ const arena=new Arena(),sound=new Sound(),profile=fixtureProfile(arena);arena.at
 const ringId=arena.hitRing.geometry.uuid;
 const neutralCamera=new THREE.PerspectiveCamera();
 const particleSample=(name,i)=>{const a=arena.particleGeometry.attributes[name];return [a.getX(i),a.getY(i),a.getZ(i)];};
-let beforeSpark=[],cueRamps=[];
+let beforeSpark=[],cueRamps=[],beforeWave=0;
 function draw(dt){if(battle){const before=JSON.stringify(battle);arena.draw(dt,battle);stable&&=before===JSON.stringify(battle);}else arena.draw(dt);}
 function start(kind,terminal=false){
  arena.setBeys([BEYS[0],BEYS[11]]);battle=createBattle(BEYS[0],BEYS[11],[{power:1,lane:0,angle:0},{power:1,lane:0,angle:0}],1);battle.time=20;
@@ -17,6 +17,7 @@ function start(kind,terminal=false){
  const finish={winner:0,finish:kind,points:kind==='extreme'?3:2,time:20};if(terminal)battle.result=finish;
  const event={type:'hit',x:(battle.tops[0].x+battle.tops[1].x)/2,z:(battle.tops[0].z+battle.tops[1].z)/2,strength:9,player:0,time:20};const hit=arena.event(event,battle);sound.event(event,hit);
  if(!terminal)for(let i=0;i<10;i++)draw(1/120);
+ beforeWave=arena.contactVfx.mesh.geometry.drawRange.count;
  beforeSpark=particleSample('color',0);
  beforeCamera=arena.camera.position.toArray();beforeFocus=arena.cameraFocus.toArray();battle.result=finish;snapshot=JSON.stringify(battle);rate=arena.finish(battle);cached=sound.cueBuffers.has(kind);
  const create=sound.ctx.createBufferSource;cueRamps=[];
@@ -42,7 +43,7 @@ window.chainMetrics=(withBounds=true)=>{
  neutralCamera.position.copy(arena.camera.position);neutralCamera.lookAt(arena.cameraFocus);
  const values={renderProfile:profile.info(),rate,cached,beforeCamera,beforeFocus,camera:arena.camera.position.toArray(),focus:arena.cameraFocus.toArray(),kick:neutralCamera.quaternion.angleTo(arena.camera.quaternion),positions:arena.models.map(m=>m.position.toArray()),parts:arena.models.map(m=>m.userData.parts.map(p=>p.position.toArray())),time:arena.time,age:arena.time-arena.finishTime,elapsed:arena.finishElapsed,cueRamps,cueRates:[...sound.cues.keys()].map(s=>s.playbackRate.value),cues:sound.cues.size,tails:sound.impactTails.size,flightSparks,spark,particles:arena.particles.length,wave:arena.contactVfx.mesh.geometry.drawRange.count,landingWave:arena.finishLandingWave,hitPosition:arena.hitRing.position.toArray(),carried:arena.dashRibbons[0].visible,ringStable:ringId===arena.hitRing.geometry.uuid,geometryCount:arena.renderer.info.memory.geometries,frames,peak,stable:stable&&(!battle||snapshot===JSON.stringify(battle))};if(!withBounds)return values;
  const bounds=new THREE.Box3(),v=new THREE.Vector3(),m=new THREE.Matrix4();arena.camera.updateMatrixWorld();const projection=new THREE.Matrix4().multiplyMatrices(arena.camera.projectionMatrix,arena.camera.matrixWorldInverse);for(const g of arena.models){g.updateMatrixWorld(true);g.traverse(o=>{if(!o.isMesh||!o.visible)return;const p=o.geometry.attributes.position;for(let instance=0;instance<(o.isInstancedMesh?o.count:1);instance++){if(o.isInstancedMesh){o.getMatrixAt(instance,m);m.premultiply(o.matrixWorld);}else m.copy(o.matrixWorld);m.premultiply(projection);for(let i=0;i<p.count;i++)bounds.expandByPoint(v.fromBufferAttribute(p,i).applyMatrix4(m));}});}
- return{...values,wake:wakeMetrics,bounds:[bounds.min.toArray(),bounds.max.toArray()]};
+ return{...values,beforeWave,waveContacts:arena.contactVfx.active,waveId:arena.contactVfx.mesh.geometry.uuid,wake:wakeMetrics,bounds:[bounds.min.toArray(),bounds.max.toArray()]};
 };
 window.chainLanding=offset=>{
  const target=finishClockAt(arena,finishDrama(battle.result.finish,0).landingAt+offset);

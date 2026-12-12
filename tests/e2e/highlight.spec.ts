@@ -28,7 +28,7 @@ test('三種終結精彩重播具追擊與終結鏡位，插值與暫停連續�
  for(const kind of ['burst','over','extreme']){
   await page.locator('#'+kind).click();await page.waitForTimeout(350);await page.locator('#pause').click();const frozen=await metrics(page);expect(frozen.shot).toBe('approach');expect(frozen.duration).toBeLessThanOrEqual(7.9);await page.waitForTimeout(100);expect((await metrics(page)).age).toBe(frozen.age);expect((await metrics(page)).camera).toEqual(frozen.camera);
   await page.screenshot({path:`artifacts/highlight-${kind}-approach-v0150.png`});await page.locator('#finish').click();const f=await metrics(page);expect(f.shot).toBe('finish');expect(f.geometryStable).toBe(true);expect(f.sourceStable).toBe(true);expect(f.bounds.every((v:number[])=>Math.abs(v[0])<1&&Math.abs(v[1])<1)).toBe(true);await page.screenshot({path:`artifacts/highlight-${kind}-finish-v0150.png`});
-  const chain=await page.evaluate(()=>(window as any).highlightFinishMetrics());expect(chain.rate).toBe(1);expect([0,1]).toContain(chain.dashPlayer);expect(chain.wave).toBeGreaterThan(0);
+  const chain=await page.evaluate(()=>(window as any).highlightFinishMetrics());expect(chain.rate).toBe(1);expect([0,1]).toContain(chain.dashPlayer);expect(chain.wave).toBeGreaterThan(0);expect(chain.waveContinued).toBe(true);
   await page.locator('#step').click();
   const flight=await page.evaluate(()=>(window as any).highlightFinishMetrics());
   expect(flight.ribbons.filter((r:any)=>r.visible).length).toBeGreaterThanOrEqual(2);

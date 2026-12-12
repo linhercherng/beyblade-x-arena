@@ -5,6 +5,7 @@ for(const mobile of [false,true])test(`${mobile?'手機':'桌機'}衝刺命中�
  const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));await page.setViewportSize(mobile?{width:390,height:844}:{width:1200,height:800});await page.goto(fixture);
  for(const kind of ['burst','over','extreme']){
   await page.locator('#'+kind).click();await expect.poll(async()=>(await metrics(page)).cached).toBe(true);const m=await metrics(page);expect(m.rate).toBeGreaterThanOrEqual(.35);expect(m.rate).toBeLessThan(1);expect(m.cached).toBe(true);expect(m.camera).toEqual(m.beforeCamera);expect(m.focus).toEqual(m.beforeFocus);expect(m.wave).toBeGreaterThan(0);expect(m.carried).toBe(true);expect(m.hitPosition[0]).toBeCloseTo(kind==='over'?3.6:0);expect(m.hitPosition[2]).toBeCloseTo(kind==='extreme'?3.6:0);
+  expect(m.wave).toBe(m.beforeWave);expect(m.waveContacts).toBe(1);
   await page.locator('#step').click();const step=await metrics(page);expect(step.elapsed).toBeLessThan(step.age);expect(step.bounds.every((v:number[])=>Math.abs(v[0])<1&&Math.abs(v[1])<1)).toBe(true);
   expect(step.wake.visible).toBe(true);expect(step.flightSparks).toBeGreaterThan(0);
   expect(m.spark.current).toEqual(m.spark.before);
@@ -27,6 +28,7 @@ for(const mobile of [false,true])test(`${mobile?'手機':'桌機'}衝刺命中�
   expect(landing.landingWave).toBe(true);expect(landing.wake.visible).toBe(true);
   expect(landing.flightSparks).toBe(arriving.flightSparks);expect(landing.flightSparks).toBeGreaterThan(0);
   expect(landing.wave).toBeGreaterThanOrEqual(kind==='burst'?2304:768);
+  expect(landing.wave).toBeLessThanOrEqual(5760);expect(landing.waveId).toBe(m.waveId);
   expect(Math.hypot(...landing.spark.flight.map((value:number,axis:number)=>value-arriving.spark.flight[axis]))).toBeLessThan(.4);
   if(kind==='over')expect(landing.spark.flight[0]).toBeLessThan(landing.hitPosition[0]);
   if(kind==='extreme')expect(landing.spark.flight[1]).toBeGreaterThan(.28);

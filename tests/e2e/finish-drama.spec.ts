@@ -10,8 +10,9 @@ test('三種終結分型慢放、飛行雙層拖尾與落地粒子，暫停不�
   expect(start.profile.audioOnly).toBe(false);expect(start.profile.softwareGpu).toBe(!!process.env.CI);
   expect(start.rate).toBeLessThan(1);expect(start.stable).toBe(true);
   if(kind!=='burst')expect(start.ribbons.filter((r:any)=>r.visible)).toHaveLength(2);
-  const landed=await page.evaluate(()=>{const w=window as any;w.finishLanding(.1);return w.finishDramaMetrics();});
+  const landed=await page.evaluate(()=>{const w=window as any;w.finishLanding(.1);return {...w.finishDramaMetrics(),wave:w.finishArena.contactVfx.mesh.geometry.drawRange.count};});
   expect(landed.landed).toBe(true);expect(landed.particles).toBeGreaterThan(0);expect(landed.particles).toBeLessThanOrEqual(360);
+  expect(landed.wave).toBeGreaterThanOrEqual(kind==='burst'?2304:768);expect(landed.wave).toBeLessThanOrEqual(5760);
   expect(landed.flares.some((f:any)=>f.life>0&&f.opacity>0)).toBe(true);
   for(const r of landed.ribbons)expect(r.count).toBeLessThanOrEqual(180);
   const frozen=await metrics(page);await page.waitForTimeout(100);expect(await metrics(page)).toEqual(frozen);

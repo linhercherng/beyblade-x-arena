@@ -78,6 +78,7 @@ const RIBBON_POINT = [0,0,1,0,1,1], RIBBON_SIDE = [-1,1,-1,1,1,-1];
 const DASH_WAKE_SEGMENTS = 21; // Leave 18 vertices per mark for its two arms and spark.
 const DASH_SECTION_SIZE = 5; // xyz and the horizontal normal, scaled through turns.
 const LANDING_TAIL = .34;
+const IMPACT_FLASH_TIME = .12;
 type DashState = {at:number;x:number;z:number;grip:boolean;releaseAt?:number;impact?:{at:number;point:THREE.Vector3}};
 export function viewRange(radius: number, camera: THREE.PerspectiveCamera) {
   const halfFov=Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov/2))*Math.min(1,camera.aspect));
@@ -852,7 +853,7 @@ export class Arena {
           const mat=flare.material as THREE.SpriteMaterial;
           mat.color.set(heavy?colors[beam]:lead?.color??colors[0]).lerp(new THREE.Color("#ffffff"),heavy?(beam?.48:.84):.25);
           mat.rotation=heavy?(beam?-.72:.55):0;
-          flare.userData.life=flare.userData.totalLife=.12;
+          flare.userData.life=flare.userData.totalLife=IMPACT_FLASH_TIME;
           flare.userData.size=heavy?.56+profile.gain*1.32:.7+profile.gain*1.65;
           flare.userData.stretch=heavy?2.85:1;
         }
@@ -934,8 +935,8 @@ export class Arena {
         strength:kind==='over'?9:14,nx:kind==='over'?Math.sign(loser.x||1):kind==='extreme'?0:loser.x-b.tops[result.winner].x,
         nz:kind==='extreme'?1:kind==='over'?0:loser.z-b.tops[result.winner].z,
         glance:kind==='over'?.6:0,color,otherColor:FINISH_COLORS[kind],finish:kind,
-      });
-      const flash=this.impactFlashes.find(f=>f.userData.life<=0);
+      },contact.at);
+      const flash=this.time-contact.at>=IMPACT_FLASH_TIME?this.impactFlashes.find(f=>f.userData.life<=0):undefined;
       if(flash){
         flash.position.copy(this.finishImpact);
         flash.userData.life=flash.userData.totalLife=.115;
@@ -1447,17 +1448,20 @@ export class Arena {
         for(const target of targets){
           target.getWorldPosition(this.finishLift);
           const x=this.finishLift.x,z=this.finishLift.z,y=kind==='burst'?stadiumSurface(Math.hypot(x,z))+.05:.13;
-          if(chainedLanding&&(kind==='burst'||kind==='over'||kind==='extreme')){
-            const link=kind==='burst'?g.userData.partLinks[g.userData.parts.indexOf(target)]:0;
-            this.finishLandingPoints[link].set(x,y,z);
+          if(kind==='burst'||kind==='over'||kind==='extreme'){
+            const origin=chainedLanding?this.finishImpact:g.position;
+            if(chainedLanding){
+              const link=kind==='burst'?g.userData.partLinks[g.userData.parts.indexOf(target)]:0;
+              this.finishLandingPoints[link].set(x,y,z);
+            }
             this.contactVfx.emit({
               time:this.finishTime+drama.landingAt,x,z,height:y,
               strength:kind==='extreme'?14:kind==='over'?10:7,
-              nx:kind==='burst'?x-this.finishImpact.x:kind==='over'?Math.sign(x||1):0,
-              nz:kind==='burst'?z-this.finishImpact.z:kind==='extreme'?1:0,
+              nx:kind==='burst'?x-origin.x:kind==='over'?Math.sign(x||1):0,
+              nz:kind==='burst'?z-origin.z:kind==='extreme'?1:0,
               glance:0,color:fx.color,otherColor:FINISH_COLORS[kind],finish:kind,landing:true,
             });
-            continue;
+            if(chainedLanding)continue;
           }
           for(let j=0;j<count&&this.particles.length<360;j++){
             const angle=j*2.39996,speed=kind==='extreme'?3.2:1.8,life=.26+(j%4)*.035;

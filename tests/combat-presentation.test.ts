@@ -78,18 +78,29 @@ test('攻擊斬弧沿碰撞方向立起，中擊單弧、重擊依序亮起交�
  fx.clear();fx.emit({...c,height:NaN});assert.equal(fx.active,0);
 });
 
-test('衝刺震波朝受力方立起，同一下接終結沿用波前與既有容量',()=>{
- const fx=new ContactVfx(),g=fx.mesh.geometry,p=g.getAttribute('position');
+test('衝刺斬弧接上向前的波前，終結從同一幀開始過渡並沿用既有容量',()=>{
+ const fx=new ContactVfx(),g=fx.mesh.geometry,p=g.getAttribute('position'),colors=g.getAttribute('color');
  const contact={time:0,x:0,z:0,height:.32,strength:14,nx:1,nz:0,glance:0,color:'#2ba8ff',otherColor:'#ff923f',dash:true};
+ const frame=()=>{const n=g.drawRange.count;return [n,...p.array.slice(0,n*3),...colors.array.slice(0,n*4)];};
+ fx.emit(contact);fx.update(.004);
+ assert.equal(g.drawRange.count,864+144);
+ assert.ok(Array.from({length:144},(_,i)=>colors.getW(864+i)).some(alpha=>alpha>.5));
  for(const direction of [1,-1]){
   fx.clear();fx.emit({...contact,nx:direction});fx.update(.08);
-  const crest=Array.from({length:g.drawRange.count-864},(_,i)=>864+i);
-  assert.ok(crest.length>0&&crest.every(i=>p.getX(i)*direction>.1));
+  assert.equal(g.drawRange.count,864+3*144);
+  const crest=Array.from({length:2*144},(_,i)=>864+i);
+  assert.ok(crest.every(i=>p.getX(i)*direction>.1));
   assert.ok(crest.some(i=>p.getY(i)>1));
  }
  for(const finish of ['burst','over','extreme'] as const){
-  fx.clear();fx.emit(contact);fx.emit({...contact,time:.03,dash:false,finish});fx.update(.08);
+  fx.clear();fx.emit(contact);fx.update(.19);
+  const before=frame();
+  fx.emit({...contact,time:.19,dash:false,finish,nx:0,nz:1,otherColor:'#ff634c'},contact.time);
+  fx.update(.19);
   assert.equal(fx.active,1);
+  assert.deepEqual(frame(),before);
+  fx.update(.26);
+  assert.notDeepEqual(frame(),before);
   assert.ok(g.drawRange.count>864&&g.drawRange.count<=1440);
   fx.clear();
   for(let i=0;i<4;i++)fx.emit({...contact,x:i*.2,height:.13,dash:false,finish,landing:true});
@@ -98,4 +109,11 @@ test('衝刺震波朝受力方立起，同一下接終結沿用波前與既有�
   assert.ok(p.array.every(Number.isFinite));
   fx.update(.07,true);assert.equal(g.drawRange.count,0);
  }
+ fx.clear();fx.emit(contact);fx.emit({...contact,time:.42,dash:false,finish:'extreme'},contact.time);
+ fx.update(.54);
+ assert.equal(fx.active,1);
+ assert.ok(g.drawRange.count>0&&g.drawRange.count<=3*144);
+ assert.ok(Array.from({length:g.drawRange.count},(_,i)=>colors.getW(i)).some(alpha=>alpha>.25));
+ fx.update(1);
+ assert.equal(g.drawRange.count,0);
 });
