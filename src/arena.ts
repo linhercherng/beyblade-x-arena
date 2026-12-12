@@ -162,6 +162,7 @@ export class Arena {
   trails: THREE.Line[] = [];
   trailPositions: number[][] = [[], []];
   trailTimes: number[][] = [[], []];
+  private motionStrength = [0, 0];
   private dashDistances = new Float64Array(30);
   private dashCurve = new Float64Array(30*DASH_SECTION_SIZE);
   private dashSections = new Float64Array((DASH_WAKE_SEGMENTS+1)*DASH_SECTION_SIZE);
@@ -333,7 +334,8 @@ export class Arena {
       this.scene.add(line);
       this.trails.push(line);
       const auraGeometry=new THREE.BufferGeometry();auraGeometry.setAttribute('position',new THREE.BufferAttribute(new Float32Array(108*18),3).setUsage(THREE.DynamicDrawUsage));
-      const aura=new THREE.Mesh(auraGeometry,new THREE.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false,toneMapped:false,side:THREE.DoubleSide}));aura.userData.centers=new Float32Array(72*6);
+      auraGeometry.setAttribute('color',new THREE.BufferAttribute(new Float32Array(108*24).fill(1),4).setUsage(THREE.DynamicDrawUsage));
+      const aura=new THREE.Mesh(auraGeometry,new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:0,depthWrite:false,toneMapped:false,side:THREE.DoubleSide}));aura.userData.centers=new Float32Array(72*6);
       aura.frustumCulled=false;aura.visible=false;this.scene.add(aura);this.traitRings.push(aura);
       const ribbonGeometry=new THREE.BufferGeometry();
       ribbonGeometry.setAttribute("position",new THREE.BufferAttribute(new Float32Array(30*18),3).setUsage(THREE.DynamicDrawUsage));
@@ -492,6 +494,7 @@ export class Arena {
     this.traitRings.forEach(r=>r.visible=false);
     this.trailPositions = [[], []];
     this.trailTimes = [[], []];
+    this.motionStrength.fill(0);
     this.dashStates = [null,null];
     this.dashRibbons.forEach(r=>r.visible=false);
     this.particles.length = 0;
@@ -588,7 +591,7 @@ export class Arena {
       if(vertex)position.needsUpdate=color.needsUpdate=true;
     }
   }
-  private prepareDashCurve(path:number[],head:THREE.Vector3,end:number) {
+  private prepareTrailCurve(path:number[],head:THREE.Vector3,end:number) {
     const curve=this.dashCurve,distance=this.dashDistances;
     distance[0]=0;
     for(let point=0;point<=end;point++){
@@ -620,7 +623,7 @@ export class Arena {
       curve[at+4]=(bisector>.001?dx/bisector:outX/(outgoing||1))*width;
     }
   }
-  private sampleDashCurve(at:number,end:number,from:number,into:Float64Array,offset:number) {
+  private sampleTrailCurve(at:number,end:number,from:number,into:Float64Array,offset:number) {
     const distance=this.dashDistances,curve=this.dashCurve;
     while(from+1<end&&distance[from+1]<=at)from++;
     const length=distance[from+1]-distance[from];
@@ -629,9 +632,37 @@ export class Arena {
     for(let i=0;i<DASH_SECTION_SIZE;i++)into[offset+i]=THREE.MathUtils.lerp(curve[start+i],curve[start+DASH_SECTION_SIZE+i],weight);
     return from;
   }
+  private drawMotionWake(index:number,path:number[],head:THREE.Vector3,strength:number) {
+    const ribbon=this.motionRibbons[index],end=path.length/3-1;
+    ribbon.visible=false;
+    ribbon.geometry.setDrawRange(0,0);
+    if(end<1||strength<.025)return;
+    this.prepareTrailCurve(path,head,end);
+    const length=this.dashDistances[end],sections=this.dashSections;
+    if(length<.035)return;
+    const segments=Math.min(15,end);
+    let sample=0;
+    for(let point=0;point<=segments;point++)
+      sample=this.sampleTrailCurve(length*point/segments,end,sample,sections,point*DASH_SECTION_SIZE);
+    const positions=ribbon.geometry.getAttribute('position'),colors=ribbon.geometry.getAttribute('color');
+    const tint=ribbon.userData.tint as THREE.Color;
+    let vertex=0;
+    for(let layer=0;layer<2;layer++)for(let segment=0;segment<segments;segment++)for(let v=0;v<6;v++){
+      const point=segment+RIBBON_POINT[v],u=point/segments,at=point*DASH_SECTION_SIZE;
+      const fade=u*u*(3-2*u);
+      const width=(layer?.018+.047*fade:.035+.29*fade)*strength*RIBBON_SIDE[v];
+      const light=layer?.50+.42*fade:.10+.14*fade;
+      positions.setXYZ(vertex,sections[at]+sections[at+3]*width,sections[at+1]+(layer?.025:0),sections[at+2]+sections[at+4]*width);
+      colors.setXYZW(vertex,tint.r+(1-tint.r)*light,tint.g+(1-tint.g)*light,tint.b+(1-tint.b)*light,fade*strength*(layer?.94:.62));
+      vertex++;
+    }
+    ribbon.visible=true;
+    ribbon.geometry.setDrawRange(0,vertex);
+    positions.needsUpdate=colors.needsUpdate=true;
+  }
   private drawDashWake(index:number,path:number[],head:THREE.Vector3,age:number,energy:number,latch:number,impact:number,style:BeyEffects['dash']) {
     const end=path.length/3-1,sections=this.dashSections;
-    this.prepareDashCurve(path,head,end);
+    this.prepareTrailCurve(path,head,end);
     const total=this.dashDistances[end],pulse=(age*3.2)%1;
     for(let layer=0;layer<2;layer++){
       const ribbon=layer?this.motionRibbons[index]:this.dashRibbons[index];
@@ -639,7 +670,7 @@ export class Arena {
       const tint=ribbon.userData.tint as THREE.Color;
       const lanes=layer?3:1,segments=Math.min(end,layer?10:DASH_WAKE_SEGMENTS);
       let sample=0;
-      for(let point=0;point<=segments;point++)sample=this.sampleDashCurve(total*point/segments,end,sample,sections,point*DASH_SECTION_SIZE);
+      for(let point=0;point<=segments;point++)sample=this.sampleTrailCurve(total*point/segments,end,sample,sections,point*DASH_SECTION_SIZE);
       let vertex=0;
       for(let lane=0;lane<lanes;lane++)for(let segment=0;segment<segments;segment++){
         for(let v=0;v<6;v++){
@@ -672,7 +703,7 @@ export class Arena {
     for(let i=0;i<3;i++){
       const behind=.24+(i+1-phase)*spacing,at=total-behind;
       if(at<=.12)break;
-      this.sampleDashCurve(at,end,0,point,0);
+      this.sampleTrailCurve(at,end,0,point,0);
       const normal=Math.hypot(point[3],point[4]);
       if(normal<.001)continue;
       const dx=point[4]/normal,dz=-point[3]/normal,x=point[0],y=point[1]+.085,z=point[2];
@@ -1184,6 +1215,9 @@ export class Arena {
           this.friction[i]=frictionFrame(pose.rpm,tilt,pose.rotation,i,resting?(this.reduced?2:finishElapsed):null,g.userData.stop?.rpm??0,fx.rubber?'rubber':fx.metal?'metal':'plastic');
         }
         const terminal=battle!.result?finishAccent(fx,battle!.result.finish,finishElapsed,this.reduced):null,drive=Math.max(dash.intensity,terminal?.glow??0),modelScale=(g.userData.contact as BowlContact).scale;
+        const spinStrength=THREE.MathUtils.smoothstep(pose.rpm,.16,.90);
+        const travelStrength=THREE.MathUtils.smoothstep(speed,.28,3.8);
+        const rolling=!terminal&&!opening&&!this.reduced;
         aura.visible=!this.reduced&&!opening&&(terminal?terminal.glow>0:pose.rpm>.08);
         if(aura.visible){
           const positions=aura.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -1193,16 +1227,21 @@ export class Arena {
             const end=RIBBON_POINT[v],side=RIBBON_SIDE[v],at=segment*6+end*3,x=centers[at],z=centers[at+2],r=Math.max(.01,Math.hypot(x,z));
             positions.setXYZ(segment*6+v,x+x/r*width*side,centers[at+1],z+z/r*width*side);
           }
-          const blur=battle!.result?0:Math.max(0,pose.rpm-.25)*.1;
+          const blur=rolling?spinStrength*(.095+.065*travelStrength):0;
+          const colors=aura.geometry.getAttribute('color');
           if(blur>.001)for(let segment=0;segment<36;segment++)for(let v=0;v<6;v++){
-            const point=segment+RIBBON_POINT[v],radius=fx.radius+RIBBON_SIDE[v]*blur,angle=point/36*Math.PI*2;
-            positions.setXYZ(432+segment*6+v,Math.cos(angle)*radius,.005,Math.sin(angle)*radius);
+            const point=segment+RIBBON_POINT[v],edge=RIBBON_SIDE[v],radius=fx.radius+edge*blur,angle=point/36*Math.PI*2;
+            const vertex=432+segment*6+v,glow=.45+.55*(.5+.5*Math.cos(angle*3))**2;
+            positions.setXYZ(vertex,Math.cos(angle)*radius,.008,Math.sin(angle)*radius);
+            colors.setXYZW(vertex,1,1,1,glow*spinStrength*(edge>0?.035:.86));
           }
+          if(blur>.001)colors.needsUpdate=true;
           aura.geometry.setDrawRange(0,432+(blur>.001?216:0));positions.needsUpdate=true;
           if(battle!.result?.finish==='burst'&&(battle!.result.winner===null||battle!.result.winner!==i)){const blade=(g.userData.parts as THREE.Group[])[0];blade.getWorldPosition(aura.position);blade.getWorldQuaternion(aura.quaternion);}
           else{aura.position.copy(g.position);aura.quaternion.copy(g.quaternion);}
           aura.scale.setScalar(modelScale);aura.translateY(g.userData.effectHeight*modelScale);
-          (aura.material as THREE.MeshBasicMaterial).opacity=Math.min(.95,(style==='attack'?.08+speed*.035:style==='stamina'?.08+pose.rpm*.18:.035)+hit*.85+drive*.3+pose.rpm*.12)*(terminal?.glow??1);
+          const glow=terminal?.glow??THREE.MathUtils.smoothstep(pose.rpm,.08,.28);
+          (aura.material as THREE.MeshBasicMaterial).opacity=Math.min(.95,(style==='attack'?.08+speed*.035:style==='stamina'?.08+pose.rpm*.18:.035)+hit*.85+drive*.3+pose.rpm*.12+(rolling?spinStrength*.23:0))*glow;
         }
         const path = this.trailPositions[i];
         const times=this.trailTimes[i];
@@ -1215,18 +1254,19 @@ export class Arena {
           times.push(this.time);
         }
         const carried=!impact&&this.finishDashPlayer===i&&battle!.result?1-THREE.MathUtils.smoothstep(finishElapsed,0,.34):0;
-        const trailTime=fx.trail+.15*Math.max(dash.intensity,carried);
+        const ordinaryMotion=rolling&&t.dashUntil<=battle!.time&&dash.intensity<.025&&!impact;
+        const trailTime=fx.trail+.15*Math.max(dash.intensity,carried)+(ordinaryMotion?.13*travelStrength*spinStrength:0);
         while(path.length>90 || (!impact&&times.length>1&&this.time-times[0]>trailTime)) {path.splice(0,3);times.shift();}
         const line = this.trails[i];
-        const positions = line.geometry.getAttribute(
-          "position",
-        ) as THREE.BufferAttribute;
-        (positions.array as Float32Array).set(path);
-        positions.needsUpdate = true;
-        line.geometry.setDrawRange(0, path.length / 3);
-        line.visible = !this.reduced && !opening && !battle!.result && t.rpm > 0.3;
-        (line.material as THREE.LineBasicMaterial).opacity =
-          t.dashUntil > battle!.time ? 0.95 : 0.28;
+        line.visible = rolling&&t.dashUntil>battle!.time&&t.rpm>.3;
+        if(line.visible){
+          const positions=line.geometry.getAttribute('position') as THREE.BufferAttribute;
+          (positions.array as Float32Array).set(path);
+          positions.needsUpdate=true;
+          line.geometry.setDrawRange(0,path.length/3);
+          (line.material as THREE.LineBasicMaterial).opacity=.95;
+        }
+        this.motionStrength[i]=THREE.MathUtils.lerp(this.motionStrength[i],travelStrength*(.28+.72*spinStrength),damping(dt,18));
         const result=battle!.result,loser=result?.winner!=null&&result.winner!==i;
         if(loser&&result.finish==='burst'&&this.finishDashPlayer!==null&&!this.reduced){
           this.drawBurstWake(i,g,finishElapsed,landingApproach,landingFade);
@@ -1240,6 +1280,12 @@ export class Arena {
           this.drawDashWake(i,path,impact?.point??g.position,age,energy,latch,impactFade,fx.dash);
           return;
         }
+        if(rolling){
+          const ribbon=this.dashRibbons[i];
+          ribbon.visible=false;ribbon.geometry.setDrawRange(0,0);
+          this.drawMotionWake(i,path,g.position,this.motionStrength[i]);
+          return;
+        }
         const exitWake=departing&&this.finishDashPlayer!==null;
         const ribbonPath=departing?this.exitTrail.geometry.getAttribute('position').array:path;
         const ribbonPoints=departing?1+Math.ceil(Math.min(1,finishElapsed/Math.max(.01,drama.landingAt))*17):path.length/3;
@@ -1248,7 +1294,7 @@ export class Arena {
         for(let layer=0;layer<2;layer++){
         const ribbon=layer?this.motionRibbons[i]:this.dashRibbons[i],rp=ribbon.geometry.getAttribute("position") as THREE.BufferAttribute,rc=ribbon.geometry.getAttribute("color") as THREE.BufferAttribute,tint=ribbon.userData.tint as THREE.Color;
         const core=!!layer&&(dash.intensity>=.1||departing||carried>0);
-        const intensity=departing?drama.trail*(exitWake?landingFade:1):carried>0?carried:layer&&!core?Math.min(.8,Math.max(0,(speed-.3)/4))*Math.min(1,pose.rpm):dash.intensity;
+        const intensity=departing?drama.trail*(exitWake?landingFade:1):carried>0?carried:dash.intensity;
         ribbon.visible=!this.reduced&&!opening&&(departing||carried>0||!battle!.result)&&intensity>.01&&ribbonPoints>=2;
         let vertex=0;
         if(ribbon.visible)for(let segment=0;segment<ribbonPoints-1;segment++){

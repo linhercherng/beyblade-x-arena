@@ -51,10 +51,17 @@ window.impactMetrics=()=>({renderProfile:profile.info(),particles:arena.particle
  peakSfx,musicAtPeak,peakMix,minDuck,quaternion:arena.camera.quaternion.toArray()});
 window.presentationCase=(name)=>{
  paused=true;
- if(name==='motion'||name==='spread'){
+ if(['motion','spread','slow','idle'].includes(name)){
   arena.seekBattle(battle);
+  const speed=name==='idle'?0:name==='slow'?1.3:3.8;
   for(let frame=0;frame<30;frame++){
-   battle.tops.forEach((t,i)=>{t.x=(i?1:-1)*(name==='spread'?3.8:1.2)+frame*.01;t.z=name==='spread'?(i?-.4:.4):Math.sin(frame*.03)*.8;t.vx=3;t.vz=.6;});
+   battle.tops.forEach((t,i)=>{
+    const phase=frame/60*speed*.9;
+    t.x=(i?1:-1)*(name==='spread'?3.8:1.2)+Math.sin(phase)*.9;
+    t.z=name==='spread'?(i?-.4:.4):(1-Math.cos(phase))*.9;
+    t.vx=Math.cos(phase)*speed;t.vz=Math.sin(phase)*speed;
+    t.rpm=name==='slow'?.25:1;t.rotation+=t.rpm*(i?-1:1)*.8;
+   });
    arena.draw(1/60,battle);
   }
  } else if(name==='clear')arena.seekBattle(battle);
@@ -70,7 +77,12 @@ window.presentationCase=(name)=>{
  });
  return {unchanged:before===JSON.stringify(battle),time:arena.time,bounds,
   waves:arena.contactVfx.mesh.visible,waveVertices:arena.contactVfx.mesh.geometry.drawRange.count,contacts:arena.contactVfx.active,strikes,contactHeight:arena.impactHeight+stadiumSurface(0)+.03,
-  ribbons:arena.motionRibbons.map(m=>({visible:m.visible,count:m.geometry.drawRange.count,id:m.geometry.uuid})),
+  ribbons:arena.motionRibbons.map(m=>{
+   const count=m.geometry.drawRange.count,xyz=m.geometry.attributes.position,end=count/2;
+   const width=end?Math.hypot(xyz.getX(end-1)-xyz.getX(end-2),xyz.getZ(end-1)-xyz.getZ(end-2)):0;
+   return {visible:m.visible,count,id:m.geometry.uuid,width};
+  }),
+  spinGlows:arena.traitRings.map(m=>({vertices:m.geometry.drawRange.count,opacity:m.material.opacity,visible:m.visible})),
   waveId:arena.contactVfx.mesh.geometry.uuid,geometries:arena.renderer.info.memory.geometries,drawCalls:arena.renderer.info.render.calls};
 };
 requestAnimationFrame(frame);
