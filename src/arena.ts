@@ -845,12 +845,16 @@ export class Arena {
       }
       if (!this.reduced && profile.tier > 0) {
         const flares=[...this.impactFlashes].sort((a,b)=>a.userData.life-b.userData.life);
-        for(let beam=0;beam<(profile.tier===2?2:1);beam++){
-        const flare=flares[beam];
-        flare.position.set(e.x, height, e.z);
-        const mat=flare.material as THREE.SpriteMaterial;mat.color.set(profile.tier===2?colors[beam]:lead?.color??colors[0]).lerp(new THREE.Color("#ffffff"),.25);mat.rotation=profile.tier===2?(beam?-.55:.55):0;
-        flare.userData.life = flare.userData.totalLife = .075 + profile.tier * .045;
-        flare.userData.size = .7 + profile.gain * 1.65;flare.userData.stretch=profile.tier===2?2.4:1;
+        const heavy=profile.tier===2;
+        for(let beam=0;beam<(heavy?2:1);beam++){
+          const flare=flares[beam];
+          flare.position.set(e.x, height, e.z);
+          const mat=flare.material as THREE.SpriteMaterial;
+          mat.color.set(heavy?colors[beam]:lead?.color??colors[0]).lerp(new THREE.Color("#ffffff"),heavy?(beam?.48:.84):.25);
+          mat.rotation=heavy?(beam?-.72:.55):0;
+          flare.userData.life=flare.userData.totalLife=.12;
+          flare.userData.size=heavy?.56+profile.gain*1.32:.7+profile.gain*1.65;
+          flare.userData.stretch=heavy?2.85:1;
         }
       }
       const count = Math.min(360 - this.particles.length, this.reduced ? 8 : innerWidth < 700 ? 24 : 48, profile.sparks);

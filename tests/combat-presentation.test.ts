@@ -53,9 +53,16 @@ test('縱橫向交戰鏡位在保留HUD空間後仍包含兩顆模型完整外�
  }
 });
 
-test('攻擊斬弧沿碰撞方向立起，中擊單弧、重擊交叉弧，尾端不留亮線',()=>{
+test('攻擊斬弧沿碰撞方向立起，中擊單弧、重擊依序亮起交叉弧與殘影，尾端不留亮線',()=>{
  const fx=new ContactVfx(),c={time:0,x:0,z:0,height:.45,strength:14,nx:1,nz:0,glance:0,color:'#278be8',otherColor:'#ff864a'};
- fx.emit(c);fx.update(.06);const g=fx.mesh.geometry,p=g.getAttribute('position'),color=g.getAttribute('color');
+ const g=fx.mesh.geometry,p=g.getAttribute('position'),color=g.getAttribute('color');
+ const slashAlpha=(arc:number)=>Math.max(...Array.from({length:144},(_,i)=>color.getW(864+arc*144+i)));
+ fx.emit(c);fx.update(.018);
+ assert.ok(slashAlpha(0)>.5);
+ assert.deepEqual([slashAlpha(1),slashAlpha(2),slashAlpha(3)],[0,0,0]);
+ fx.update(.06);assert.ok(slashAlpha(1)>.45);assert.equal(slashAlpha(3),0);
+ fx.update(.1);assert.ok(slashAlpha(3)>.2&&slashAlpha(0)<.6);
+ fx.update(.06);
  assert.equal(g.drawRange.count,1440);
  const vertices=Array.from({length:576},(_,i)=>864+i);
  assert.ok(vertices.some(i=>p.getY(i)>.95));

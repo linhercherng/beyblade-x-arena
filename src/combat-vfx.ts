@@ -113,15 +113,18 @@ export class ContactVfx {
     }
    }
    if(c.strength>=6&&age<.28&&!c.landing){
-    const fade=Math.pow(1-age/.28,1.4)*Math.min(1,age/.012),rise=Math.sin(age/.28*Math.PI)*(.4+power*.9);
     for(let ray=0;ray<16;ray++){
+     const phase=Math.max(0,age-ray%4*.009)/.28;
+     const fade=Math.min(1,phase*19)*(1-phase)**1.4;
+     const rise=Math.sin(phase*Math.PI)*(.4+power*.9);
      this.tint.set(ray%2?c.otherColor:c.color);
      const a=angle+ray*Math.PI/8+.12*Math.sin(ray*2.4),dx=Math.cos(a),dz=Math.sin(a);
+     const directionScale=Math.hypot(along*Math.cos(a-angle),across*Math.sin(a-angle));
+     const reach=wave.radius*(ray%4===0?2.42:1.42+.43*Math.sin(ray*7.13))*directionScale;
      for(let v=0;v<6;v++){
       const tip=v===2||v>=4,side=v===1||v===3||v===4?1:-1;
-      const directionScale=Math.hypot(along*Math.cos(a-angle),across*Math.sin(a-angle));
-      const r=wave.radius*(tip?2.05+.35*Math.sin(ray*7.13):.3)*directionScale,width=tip?.004:(.07+power*.1)*fade;
-      const x=c.x+dx*r-dz*width*side,z=c.z+dz*r+dx*width*side,white=tip?0:.35;
+      const r=reach*(tip?1:.15+phase*.54),width=tip?.004:(.035+power*.075)*fade;
+      const x=c.x+dx*r-dz*width*side,z=c.z+dz*r+dx*width*side,white=tip?.12:ray%3===0?.84:.4;
       this.positions[vertex*3]=x;this.positions[vertex*3+1]=stadiumSurface(Math.hypot(x,z))+.045+rise*(tip?.75:.15);this.positions[vertex*3+2]=z;
       this.colors[vertex*4]=this.tint.r+(1-this.tint.r)*white;this.colors[vertex*4+1]=this.tint.g+(1-this.tint.g)*white;this.colors[vertex*4+2]=this.tint.b+(1-this.tint.b)*white;this.colors[vertex*4+3]=fade*(tip?.8:1);vertex++;
      }
@@ -129,19 +132,30 @@ export class ContactVfx {
    }
    if(c.dash||c.finish)vertex=this.pressure(c,angle,age,vertex);
    else if(c.strength>=3.5&&age<.26){
-    const fade=Math.min(1,age/.018)*Math.pow(1-age/.26,1.5),radius=(.9+power*2.2)*(.65+age/.26*.5);
     const arcs=c.strength>=6&&c.glance<=.5?4:1;
     for(let slash=0;slash<arcs;slash++){
-     this.tint.set(slash%2?c.otherColor:c.color);
-     const direction=angle+(slash%2?-1:1)*(slash<2?.55:1.1)+c.glance*Math.PI/2,dx=Math.cos(direction),dz=Math.sin(direction);
-     for(let segment=0;segment<24;segment++)for(let v=0;v<6;v++){
+     const echo=slash>=2,sign=slash%2?-1:1;
+     const delay=(echo?.044:0)+(sign<0?.028:0);
+     const phase=Math.max(0,age-delay)/(.26-delay);
+     const fade=Math.min(1,phase*18)*(1-phase)**1.45*(echo?.56:1);
+     const radius=(.92+power*2.16)*(.68+phase*.62)*(echo?.82:sign<0?.9:1);
+     this.tint.set(sign<0?c.otherColor:c.color);
+     const direction=angle+sign*(echo?.99:.63)+c.glance*Math.PI/2,dx=Math.cos(direction),dz=Math.sin(direction);
+     for(let sideIndex=0;sideIndex<2;sideIndex++)for(let segment=0;segment<12;segment++)for(let v=0;v<6;v++){
       const point=segment+(v===2||v>=4?1:0),outer=v===1||v===2||v===4;
-      const theta=-1.3+point/24*2.6,width=(.06+power*.25)*fade*Math.sin(point/24*Math.PI)**.6;
-      const r=radius+(outer?width:-width),travel=Math.sin(theta)*r;
-      const x=c.x+dx*travel,z=c.z+dz*travel;
-      this.positions[vertex*3]=x;this.positions[vertex*3+1]=Math.max(stadiumSurface(Math.hypot(x,z))+.055,c.height+(.35*Math.cos(theta)+(slash%2?-.32:.32)*Math.sin(theta))*r);this.positions[vertex*3+2]=z;
-      const white=outer?.05:.86;
-      this.colors[vertex*4]=this.tint.r+(1-this.tint.r)*white;this.colors[vertex*4+1]=this.tint.g+(1-this.tint.g)*white;this.colors[vertex*4+2]=this.tint.b+(1-this.tint.b)*white;this.colors[vertex*4+3]=fade*(outer?.7:.95);vertex++;
+      const ridge=sideIndex===0?outer:!outer;
+      const u=point/6-1,arch=1-u*u,taper=arch**.65;
+      const width=(.077+power*.29)*taper*(1-phase*.56)*(echo?.43:1);
+      const edge=width*(ridge?.45:sideIndex===0?-1:1),travel=u*radius;
+      const side=sign*(arch*radius*.34+edge+(echo?.26+.4*phase:0));
+      const x=c.x+dx*travel-dz*side,z=c.z+dz*travel+dx*side;
+      const height=c.height+radius*(.12+arch*.29+sign*u*.24)-edge*.3;
+      this.positions[vertex*3]=x;this.positions[vertex*3+1]=Math.max(stadiumSurface(Math.hypot(x,z))+.055,height);this.positions[vertex*3+2]=z;
+      const white=ridge?(echo?.64:.97):.025,ink=ridge?1:sideIndex===0?.8:.56;
+      this.colors[vertex*4]=(this.tint.r+(1-this.tint.r)*white)*ink;
+      this.colors[vertex*4+1]=(this.tint.g+(1-this.tint.g)*white)*ink;
+      this.colors[vertex*4+2]=(this.tint.b+(1-this.tint.b)*white)*ink;
+      this.colors[vertex*4+3]=fade*(ridge?1:.83)*(.19+.81*taper);vertex++;
      }
     }
    }
