@@ -112,8 +112,38 @@ test('衝刺斬弧接上向前的波前，終結從同一幀開始過渡並沿�
  fx.clear();fx.emit(contact);fx.emit({...contact,time:.42,dash:false,finish:'extreme'},contact.time);
  fx.update(.54);
  assert.equal(fx.active,1);
- assert.ok(g.drawRange.count>0&&g.drawRange.count<=3*144);
+ assert.equal(g.drawRange.count,768+3*144);
  assert.ok(Array.from({length:g.drawRange.count},(_,i)=>colors.getW(i)).some(alpha=>alpha>.25));
  fx.update(1);
  assert.equal(g.drawRange.count,0);
+});
+
+test('重擊刃光移向尖端，延遲終結也能從斬擊方向帶出第二道地面震波',()=>{
+ const fx=new ContactVfx(),g=fx.mesh.geometry,p=g.getAttribute('position'),rgba=g.getAttribute('color');
+ const hit={time:0,x:0,z:0,height:.32,strength:14,nx:1,nz:0,glance:0,color:'#2ba8ff',otherColor:'#ff923f'};
+ // Sample the white ridge of the first slash, ordered from hilt to tip.
+ function brightest(time:number){
+  fx.update(time);
+  const levels=Array.from({length:12},(_,s)=>rgba.getW(864+6*s+1));
+  return levels.indexOf(Math.max(...levels));
+ }
+ fx.emit(hit);
+ assert.ok(brightest(.082)-brightest(.02)>=4);
+ for(const finish of ['burst','over','extreme'] as const){
+  fx.clear();fx.emit({...hit,dash:true});
+  fx.emit({...hit,time:.42,finish,otherColor:'#ffd932'},0);
+  const floor=()=>Array.from({length:384},(_,i)=>i);
+  fx.update(.42);
+  assert.ok(Math.max(...floor().map(i=>rgba.getW(i)))<.05);
+  fx.update(.51);
+  assert.ok(g.drawRange.count>=768);
+  assert.ok(Math.max(...floor().map(i=>rgba.getW(i)))>.4);
+  const extent=()=>Math.max(...floor().filter(i=>rgba.getW(i)>.02).map(i=>p.getX(i)));
+  const early=extent();
+  fx.update(.62);assert.ok(extent()>early+.5);
+  const once=p.array.slice(0,768*3);
+  fx.update(.62);assert.deepEqual(p.array.slice(0,768*3),once);
+  fx.update(.89);assert.ok(Math.max(...floor().map(i=>rgba.getW(i)))<.01);
+  fx.update(.91);assert.equal(g.drawRange.count,0);
+ }
 });

@@ -12,6 +12,9 @@ type ActiveContact=Contact & {finishCue?:Contact};
 const WAVE_LIFE=.48, CREST_LIFE=.30, DASH_CREST_DELAY=.019;
 const {clamp,lerp,smoothstep}=THREE.MathUtils;
 const crestFade=(phase:number)=>phase>0&&phase<1?Math.min(1,phase*22)*(1-phase)**1.45:0;
+// Each band has 64 segments. Reserve two independently timed rims for a
+// dash so even a late finish can launch without pulling the first rim back.
+const RIM_SEGMENTS=16;
 
 const PRESSURE = {
  dash: { bands: 2, radius: .49, growth: 1.1, travel: 2.2, sweep: 1.38, rise: .24 },
@@ -76,7 +79,8 @@ export class ContactVfx {
    for(let side=0;side<2;side++)for(let segment=0;segment<12;segment++)for(let v=0;v<6;v++){
     const point=segment+(v===2||v>=4?1:0),outer=v===1||v===2||v===4;
     const ridge=side===0?outer:!outer,u=point/12;
-    const taper=column?1:.28+.72*Math.sin(u*Math.PI);
+    const glint=1-smoothstep(Math.abs(Math.abs(u-.5)-travel*.55),0,.19);
+    const taper=(column?1:.28+.72*Math.sin(u*Math.PI))*(1+glint*.48);
     const theta=Math.PI/2+(u-.5)*sweep;
     const teeth=burst?1+.12*Math.cos(theta*9)*mix:1;
     const r=radius*teeth+width*(ridge?.3:side===0?-1:1)*taper;
@@ -91,7 +95,7 @@ export class ContactVfx {
     this.colors[vertex*4]=this.tint.r+(1-this.tint.r)*white;
     this.colors[vertex*4+1]=this.tint.g+(1-this.tint.g)*white;
     this.colors[vertex*4+2]=this.tint.b+(1-this.tint.b)*white;
-    this.colors[vertex*4+3]=fade*(ridge?.98:side===0?.35:.12)*taper;
+    this.colors[vertex*4+3]=Math.min(1,fade*(ridge?.98:side===0?.5:.2)*taper);
     vertex++;
    }
   }
@@ -115,14 +119,16 @@ export class ContactVfx {
    const across=lerp(1,kind==='extreme'?.34:kind==='over'?.52:1,mix);
    const cos=Math.cos(angle),sin=Math.sin(angle);
    this.finishColor.set(finish.otherColor);
-   if(age<WAVE_LIFE)for(let band=0;band<2;band++){
+   const rims=c.dash?2:kind?1:0;
+   const segments=64-rims*RIM_SEGMENTS;
+   for(let band=0;band<2;band++){
     this.tint.set(band?c.otherColor:c.color).lerp(this.finishColor,mix*(band?.64:.46));
     const size=c.landing&&kind==='burst'?.48:1;
-    const radius=wave.radius*(band?.74:1)*size,width=(.045+power*.26)*(1-age/WAVE_LIFE)*size;
+    const radius=wave.radius*(band?.74:1)*size,width=(.045+power*.26)*Math.max(0,1-age/WAVE_LIFE)*size;
     const spread=c.glance>.5?.85:1.85;
     const sweep=Math.PI*lerp(spread,kind==='extreme'?.72:kind==='over'?1.1:spread,mix),offset=band*Math.PI;
-    for(let s=0;s<64;s++){
-     const a=offset-sweep/2+s/64*sweep,b=a+sweep/64;
+    for(let s=0;s<segments;s++){
+     const a=offset-sweep/2+s/segments*sweep,b=a+sweep/segments;
      for(let v=0;v<6;v++){
       const theta=v===2||v>=4?b:a,outer=v===1||v===2||v===4;
       const teeth=kind==='burst'?1+.16*Math.cos(theta*9)*mix:1;
@@ -133,6 +139,42 @@ export class ContactVfx {
       this.positions[vertex*3]=x;this.positions[vertex*3+1]=floor+.035+band*.003;this.positions[vertex*3+2]=z;
       const white=outer?.7:0;
       this.colors[vertex*4]=this.tint.r+(1-this.tint.r)*white;this.colors[vertex*4+1]=this.tint.g+(1-this.tint.g)*white;this.colors[vertex*4+2]=this.tint.b+(1-this.tint.b)*white;this.colors[vertex*4+3]=wave.opacity*(band?.85:1)*(outer?.08:1);vertex++;
+     }
+    }
+    // The two strips crossfade while their radii advance independently.
+    for(let rim=0;rim<rims;rim++){
+     const decisive=!c.dash||rim===1;
+     const delay=.031+band*.022;
+     const progress=clamp(((decisive?finishAge:age)-delay)/.36,0,1);
+     const release=decisive?mix:0;
+     const light=crestFade(progress)*(decisive?smoothstep(mix,0,.63):1-mix);
+     if(!light){
+      const next=vertex+RIM_SEGMENTS*6;
+      this.positions.fill(0,vertex*3,next*3);
+      this.colors.fill(0,vertex*4,next*4);
+      vertex=next;
+      continue;
+     }
+     const reach=(.48+(1-(1-progress)**2)*(3.4+power*1.4))*size;
+     const fan=Math.PI*lerp(.75,kind==='burst'?1:kind==='over'?.82:.54,release);
+     const axis=offset+lerp(0,kind==='over'?.24:0,release);
+     for(let s=0;s<RIM_SEGMENTS;s++)for(let v=0;v<6;v++){
+      const point=s+(v===2||v>=4?1:0),outer=v===1||v===2||v===4;
+      const u=point*2/RIM_SEGMENTS-1,theta=axis+u*fan*.5;
+      const edge=1-u*u;
+      const spike=point%2===0?0:point%4===1?1:.44;
+      const split=kind==='extreme'?release*(1-smoothstep(Math.abs(Math.abs(u)-.25),0,.25)):0;
+      const flare=(spike*(.32+(kind==='burst'?release*.6:0))+split)*edge;
+      const r=reach*(1+.08*flare)+(outer?.08+flare*.4:-.32-.32*flare)*size;
+      const forward=Math.cos(theta)*r*along,side=Math.sin(theta)*r*across;
+      const x=c.x+cos*forward-sin*side,z=c.z+sin*forward+cos*side;
+      const floor=c.landing&&kind!=='burst'?c.height:stadiumSurface(Math.hypot(x,z));
+      const rise=(.14+flare*(kind==='over'?1+.8*u*release:1))*size;
+      this.positions[vertex*3]=x;this.positions[vertex*3+1]=floor+.058+(outer?rise*light:0);this.positions[vertex*3+2]=z;
+      const white=outer?.91:0;
+      this.colors[vertex*4]=lerp(this.tint.r,1,white);this.colors[vertex*4+1]=lerp(this.tint.g,1,white);this.colors[vertex*4+2]=lerp(this.tint.b,1,white);
+      this.colors[vertex*4+3]=Math.min(1,light*(outer?1.32:.42)*edge*(.65+.35*power));
+      vertex++;
      }
     }
    }
@@ -165,23 +207,25 @@ export class ContactVfx {
      const fade=Math.min(1,phase*18)*(1-phase)**1.45*(echo?.56:1)*(1-.64*mix);
      const radius=(.92+power*2.16)*(.68+phase*.62)*(c.dash?1.15:echo?.82:sign<0?.9:1);
      this.tint.set(sign<0?c.otherColor:c.color);
-     const direction=hitAngle+(c.dash?.28:sign*(echo?.99:.63)+c.glance*Math.PI/2),dx=Math.cos(direction),dz=Math.sin(direction);
+     const direction=c.dash?angle+.28*(1-mix):hitAngle+sign*(echo?.99:.63)+c.glance*Math.PI/2,dx=Math.cos(direction),dz=Math.sin(direction);
      const sweep=.61+.39*smoothstep(phase,0,.22);
+     const head=lerp(-.67,1.55,smoothstep(phase,0,.44));
      for(let sideIndex=0;sideIndex<2;sideIndex++)for(let segment=0;segment<12;segment++)for(let v=0;v<6;v++){
       const point=segment+(v===2||v>=4?1:0),outer=v===1||v===2||v===4;
       const ridge=sideIndex===0?outer:!outer;
       const u=point/6-1,blade=sign*(-1+(u+1)*sweep),arch=1-blade*blade,taper=(1-u*u)**.65;
-      const width=(.077+power*.29)*taper*(1-phase*.56)*(echo?.43:1);
+      const glint=(1-smoothstep(Math.abs(u-head),0,.44))*power;
+      const width=(.077+power*.29)*taper*(1-phase*.56)*(echo?.43:1)*(1+.95*glint);
       const edge=width*(ridge?.45:sideIndex===0?-1:1),travel=blade*radius;
       const side=sign*(arch*radius*.34+edge+(echo?.26+.4*phase:0));
       const x=c.x+dx*travel-dz*side,z=c.z+dz*travel+dx*side;
       const height=c.height+radius*(.12+arch*.29+sign*blade*.24)-edge*.3;
       this.positions[vertex*3]=x;this.positions[vertex*3+1]=Math.max(stadiumSurface(Math.hypot(x,z))+.055,height);this.positions[vertex*3+2]=z;
-      const white=ridge?(echo?.64:.97):.025,ink=ridge?1:sideIndex===0?.8:.56;
+      const white=ridge?(echo?.64:.97):.025+.32*glint,ink=ridge?1:sideIndex===0?.8:.32;
       this.colors[vertex*4]=(this.tint.r+(1-this.tint.r)*white)*ink;
       this.colors[vertex*4+1]=(this.tint.g+(1-this.tint.g)*white)*ink;
       this.colors[vertex*4+2]=(this.tint.b+(1-this.tint.b)*white)*ink;
-      this.colors[vertex*4+3]=fade*(ridge?1:.83)*(.19+.81*taper);vertex++;
+      this.colors[vertex*4+3]=Math.min(1,fade*(ridge?1:.83)*(.19+.81*taper+.85*glint));vertex++;
      }
     }
    }
