@@ -10,15 +10,28 @@ test("碰撞有亮芯、拖尾與短震動，密集事件有上限，暫停凍�
   await page.locator("#heavy").click();
   await expect.poll(async () => (await metrics(page)).streaks).toBeGreaterThan(0);
   const frozen = await metrics(page);
+  expect(frozen.beams.map((b:any)=>b.ink)).toEqual([true,true]);
+  expect(new Set(frozen.beams.map((b:any)=>b.id)).size).toBe(2);
+  expect(frozen.beams.every((b:any)=>b.alpha>.5)).toBe(true);
   expect(frozen.flashes).toBeGreaterThan(0);
   expect(frozen.flashAxes).toHaveLength(2);expect(frozen.flashAxes.every((r:number)=>r>3)).toBe(true);
   await page.screenshot({ path: "artifacts/impact-v070.png" });
   await page.waitForTimeout(150);
   expect((await metrics(page)).quaternion).toEqual(frozen.quaternion);
+  expect((await metrics(page)).beams).toEqual(frozen.beams);
+  await page.evaluate(()=>(window as any).presentationCase('advance'));
+  expect((await metrics(page)).beams).toEqual([]);
   await page.locator("#rapid").click();
+  await page.evaluate(()=>(window as any).presentationCase('sample'));
+  const rapid=await metrics(page);
+  expect(rapid.beams).toHaveLength(4);
+  expect(rapid.beams.every((b:any)=>frozen.beams.some((f:any)=>f.id===b.id))).toBe(true);
   expect((await metrics(page)).particles).toBeLessThanOrEqual(360);
   await page.locator("#pause").click();
   await expect.poll(async () => (await metrics(page)).particles).toBe(0);
+  await page.locator('#capture').click();
+  await page.locator('#medium').click();
+  expect((await metrics(page)).beams.map((b:any)=>b.ink)).toEqual([false]);
 });
 
 test("最大配樂音量時重擊仍在前景，短暫壓低配樂後恢復且無削波", async ({ page }) => {

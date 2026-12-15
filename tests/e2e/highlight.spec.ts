@@ -15,6 +15,10 @@ test('全場視角追蹤時整段盤體與接盤均完整入框',async({page})=>
 test('撞擊與終結定格不推進動作，鏡頭可追蹤，手動暫停仍精確凍結',async({page})=>{
  await page.setViewportSize({width:390,height:844});await page.goto(fixture);await page.locator('#extreme').click();await page.locator('#impact').click();const hit=await metrics(page);expect(hit.moment).toBe('impact');await expect(page.locator('#phase')).toHaveText('極限衝刺命中 · 定格回看');
  await page.locator('#tiny').click();const tracked=await metrics(page);expect(tracked.motionDt).toBe(0);expect(tracked.positions).toEqual(hit.positions);expect(tracked.camera).not.toEqual(hit.camera);await page.waitForTimeout(120);expect((await metrics(page)).camera).toEqual(tracked.camera);
+ const bolts=await page.evaluate(()=>(window as any).highlightBolts());
+ expect(bolts.length).toBeGreaterThanOrEqual(2);
+ await page.waitForTimeout(60);
+ expect(await page.evaluate(()=>(window as any).highlightBolts())).toEqual(bolts);
  await page.screenshot({path:'artifacts/highlight-impact-hold-mobile-v0160.png'});
  await page.locator('#terminal').click();const finish=await metrics(page);expect(finish.moment).toBe('finish');expect(finish.motionDt).toBe(0);await expect(page.locator('#phase')).toHaveText('極限終結 · 決勝瞬間');await page.locator('#tiny').click();expect((await metrics(page)).positions).toEqual(finish.positions);expect((await metrics(page)).sourceStable).toBe(true);
  await page.screenshot({path:'artifacts/highlight-finish-hold-mobile-v0160.png'});

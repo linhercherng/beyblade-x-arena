@@ -53,6 +53,51 @@ export class ContactVfx {
   this.contacts.push({...contact,strength:Math.min(14,contact.strength)});
  }
  clear(){this.contacts.length=0;this.mesh.visible=false;this.mesh.geometry.setDrawRange(0,0);}
+ // Two triangular faces share the spine of each flying chip. Reuse the
+ // original 16 streak slots, including when three separate parts land.
+ private shards(c:ActiveContact,angle:number,age:number,mix:number,vertex:number){
+  const kind=(c.finishCue??c).finish;
+  const power=c.strength/14;
+  const size=c.landing?(kind==='burst'?.52:.85):1;
+  const turn=c.landing&&kind==='over'?Math.PI:0;
+  const fan=kind==='extreme'?.24:kind==='over'?.37:1;
+  const sweep=Math.PI*lerp(c.dash?.58:1,fan,mix);
+  const coreRise=lerp(1,kind==='extreme'?1.42:kind==='over'?.65:1,mix);
+  for(let i=0;i<16;i++){
+   // Interleave both sides so the first frame already reads as a fan.
+   const lane=((i*7)%16-7.5)/8;
+   const delay=(i%4)*.008;
+   const phase=clamp((age-delay)/(.28-delay),0,1);
+   const opacity=smoothstep(phase,0,.07)*(1-smoothstep(phase,.29,1));
+   const drift=(i%2?1:-1)*phase*(1-phase)*.65;
+   const a=angle+turn+lane*sweep+drift;
+   const dx=Math.cos(a),dz=Math.sin(a);
+   const speed=.74+.26*Math.cos(i*4.1);
+   const travel=1-(1-phase)**2;
+   const reach=size*(.23+travel*(2.8+power*2.05)*speed);
+   const height=size*(.34+power*.96)*coreRise*4*phase*(1-phase)*(.55+.45*speed);
+   const length=reach*(i%4===0?.88:.53)*(1-phase*.75);
+   const width=size*(.06+power*.12)*opacity*(i%3===0?1.3:.78);
+   const bank=(i%2?1:-1)*(.55+.35*Math.sin(i+phase*5));
+   this.tint.set(i%2?c.otherColor:c.color).lerp(this.finishColor,mix*.74);
+   for(let v=0;v<6;v++){
+    const tip=v===2||v===5,tail=v===0||v===3,shadow=v>=3;
+    const r=reach-(tail?length:tip?0:length*.58);
+    const lateral=tail?bank*width:tip?0:width*(shadow?-.72:1);
+    const x=c.x+dx*r-dz*lateral,z=c.z+dz*r+dx*lateral;
+    const floor=c.landing&&kind!=='burst'?c.height:stadiumSurface(Math.hypot(x,z));
+    const y=c.height+height*(tail?.55:1)+lateral*bank;
+    this.positions[vertex*3]=x;this.positions[vertex*3+1]=Math.max(floor+.05,y);this.positions[vertex*3+2]=z;
+    const white=tip?.96:tail?.03:.17;
+    this.colors[vertex*4]=shadow?.004:lerp(this.tint.r,1,white);
+    this.colors[vertex*4+1]=shadow?.012:lerp(this.tint.g,1,white);
+    this.colors[vertex*4+2]=shadow?.05:lerp(this.tint.b,1,white);
+    this.colors[vertex*4+3]=opacity*(shadow?(tip?.46:.87):tail?.42:1);
+    vertex++;
+   }
+  }
+  return vertex;
+ }
  private pressure(c:ActiveContact,angle:number,age:number,finishAge:number,mix:number,vertex:number) {
   const kind=(c.finishCue??c).finish??'dash',profile=PRESSURE[kind],dash=PRESSURE.dash;
   const burst=kind==='burst',over=kind==='over',column=c.landing&&kind==='extreme';
@@ -178,24 +223,7 @@ export class ContactVfx {
      }
     }
    }
-   if(c.strength>=6&&age<.28&&!c.landing){
-    for(let ray=0;ray<16;ray++){
-     const phase=Math.max(0,age-ray%4*.009)/.28;
-     const fade=Math.min(1,phase*19)*(1-phase)**1.4;
-     const rise=Math.sin(phase*Math.PI)*(.4+power*.9);
-     this.tint.set(ray%2?c.otherColor:c.color).lerp(this.finishColor,mix*.61);
-     const a=angle+ray*Math.PI/8+.12*Math.sin(ray*2.4),dx=Math.cos(a),dz=Math.sin(a);
-     const directionScale=Math.hypot(along*Math.cos(a-angle),across*Math.sin(a-angle));
-     const reach=wave.radius*(ray%4===0?2.42:1.42+.43*Math.sin(ray*7.13))*directionScale*(c.dash?.76+.24*Math.cos(a-angle):1);
-     for(let v=0;v<6;v++){
-      const tip=v===2||v>=4,side=v===1||v===3||v===4?1:-1;
-      const r=reach*(tip?1:.15+phase*.54),width=tip?.004:(.035+power*.075)*fade;
-      const x=c.x+dx*r-dz*width*side,z=c.z+dz*r+dx*width*side,white=tip?.12:ray%3===0?.84:.4;
-      this.positions[vertex*3]=x;this.positions[vertex*3+1]=stadiumSurface(Math.hypot(x,z))+.045+rise*(tip?.75:.15);this.positions[vertex*3+2]=z;
-      this.colors[vertex*4]=this.tint.r+(1-this.tint.r)*white;this.colors[vertex*4+1]=this.tint.g+(1-this.tint.g)*white;this.colors[vertex*4+2]=this.tint.b+(1-this.tint.b)*white;this.colors[vertex*4+3]=fade*(tip?.8:1);vertex++;
-     }
-    }
-   }
+   if(c.strength>=6&&age<.28)vertex=this.shards(c,angle,age,mix,vertex);
    if(c.dash||kind)vertex=this.pressure(c,angle,age,finishAge,mix,vertex);
    const slashLife=c.dash?.21:.26;
    if(!c.landing&&(!kind||c.dash)&&c.strength>=3.5&&age<slashLife){
@@ -215,13 +243,13 @@ export class ContactVfx {
       const ridge=sideIndex===0?outer:!outer;
       const u=point/6-1,blade=sign*(-1+(u+1)*sweep),arch=1-blade*blade,taper=(1-u*u)**.65;
       const glint=(1-smoothstep(Math.abs(u-head),0,.44))*power;
-      const width=(.077+power*.29)*taper*(1-phase*.56)*(echo?.43:1)*(1+.95*glint);
+      const width=(.034+power*.092)*taper*(1-phase*.56)*(echo?.48:1)*(1+.66*glint);
       const edge=width*(ridge?.45:sideIndex===0?-1:1),travel=blade*radius;
-      const side=sign*(arch*radius*.34+edge+(echo?.26+.4*phase:0));
+      const side=sign*(arch*radius*.49+edge+(echo?.35+.4*phase:0));
       const x=c.x+dx*travel-dz*side,z=c.z+dz*travel+dx*side;
       const height=c.height+radius*(.12+arch*.29+sign*blade*.24)-edge*.3;
       this.positions[vertex*3]=x;this.positions[vertex*3+1]=Math.max(stadiumSurface(Math.hypot(x,z))+.055,height);this.positions[vertex*3+2]=z;
-      const white=ridge?(echo?.64:.97):.025+.32*glint,ink=ridge?1:sideIndex===0?.8:.32;
+      const white=ridge?(echo?.64:.97):.008+.09*glint,ink=ridge?1:sideIndex===0?1:.08;
       this.colors[vertex*4]=(this.tint.r+(1-this.tint.r)*white)*ink;
       this.colors[vertex*4+1]=(this.tint.g+(1-this.tint.g)*white)*ink;
       this.colors[vertex*4+2]=(this.tint.b+(1-this.tint.b)*white)*ink;

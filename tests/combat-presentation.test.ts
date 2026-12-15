@@ -40,6 +40,36 @@ test('重擊衝擊波跨越盤心，尖芒有立體高度，極端強度不放�
  const data=Array.from(positions.array);fx.clear();fx.emit({...contact,strength:1e200});fx.update(.06);
  assert.deepEqual(Array.from(positions.array),data);
 });
+
+test('重擊碎光分成亮面與墨面，衝刺順著撞擊方向飛出，落點隨重播時間定格',()=>{
+ const fx=new ContactVfx(),g=fx.mesh.geometry,p=g.getAttribute('position'),color=g.getAttribute('color');
+ const hit={time:0,x:0,z:0,height:.32,strength:14,nx:1,nz:0,glance:0,color:'#234be0',otherColor:'#fe9410'};
+ const tips=Array.from({length:16},(_,i)=>768+i*6+2);
+ const fragments=()=>Array.from(p.array.slice(768*3,864*3));
+ fx.emit(hit);fx.update(.08);
+ assert.ok(tips.some(i=>color.getW(i)>.6&&color.getX(i)>.8&&color.getZ(i)>.8));
+ assert.ok(tips.some(i=>color.getW(i+1)>.5&&color.getX(i+1)<.04&&color.getZ(i+1)<.1));
+ for(const direction of [1,-1]){
+  fx.clear();fx.emit({...hit,dash:true,nx:direction});fx.update(.05);
+  const extent=()=>Math.max(...tips.map(i=>direction*p.getX(i)));
+  const start=extent();fx.update(.13);
+  assert.ok(extent()>start+.55);
+  assert.ok(tips.filter(i=>direction*p.getX(i)>0).length>=12);
+ }
+ for(const finish of ['burst','over','extreme'] as const){
+  fx.clear();fx.emit({...hit,finish,landing:true});
+  fx.update(1,false,.09);
+  assert.equal(g.drawRange.count,864+(finish==='over'?2:3)*144);
+  const frozen=fragments();
+  fx.update(2,false,.09);assert.deepEqual(fragments(),frozen);
+  const xs=tips.map(i=>p.getX(i));
+  if(finish==='burst')assert.ok(Math.min(...xs)<-.4&&Math.max(...xs)>.4);
+  if(finish==='over')assert.ok(Math.max(...xs)<0);
+  if(finish==='extreme')assert.ok(Math.min(...xs)>0);
+  fx.update(2,false,.18);assert.notDeepEqual(fragments(),frozen);
+  fx.update(2,true,.18);assert.equal(g.drawRange.count,0);
+ }
+});
 test('縱橫向交戰鏡位在保留HUD空間後仍包含兩顆模型完整外緣',()=>{
  for(const aspect of[.46,.75,1.5,2.4])for(const separation of[0,.86,4,8])for(const az of[0,.4,1.6]){
   const points=[{x:-separation/2,y:.32,z:0},{x:separation/2,y:.32,z:0}];
@@ -65,6 +95,11 @@ test('攻擊斬弧沿碰撞方向立起，中擊單弧、重擊依序亮起交�
  fx.update(.06);
  assert.equal(g.drawRange.count,1440);
  const vertices=Array.from({length:576},(_,i)=>864+i);
+ // The leading crescent should frame the tops instead of covering the hub.
+ const middle=864+6*6;
+ const edgeGap=Math.hypot(p.getX(middle)-p.getX(middle+72+1),p.getZ(middle)-p.getZ(middle+72+1));
+ assert.ok(edgeGap<.46, String(edgeGap));
+ assert.ok(Math.hypot(p.getX(middle),p.getZ(middle))>.72);
  assert.ok(vertices.some(i=>p.getY(i)>.95));
  assert.ok(vertices.some(i=>Math.hypot(p.getX(i),p.getZ(i))>1.5));
  assert.ok(vertices.some(i=>color.getX(i)>.8&&color.getY(i)>.8&&color.getZ(i)>.8&&color.getW(i)>.5));

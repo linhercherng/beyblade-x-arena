@@ -8,6 +8,7 @@ import { impactProfile, impactShake, contactFeedback, contactRecoil } from "./im
 import { dashVisual, hasRail, railLatch } from "./dash.ts";
 import { DashHitPlayback, dashContactPlayer, hitZoomFactor } from "./dash-hit.ts";
 import { ContactVfx } from './combat-vfx.ts';
+import { strikeArt } from './strike-art.ts';
 import { combatFrame, combatDistance, combatTurn } from './combat-camera.ts';
 import { exitPose, burstPose, finishPlayback, finishDrama, finishLandingBeat, FINISH_COLORS, type LandingBeat } from "./finish.ts";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
@@ -148,9 +149,12 @@ export class Arena {
   eventFlash = 0;
   particles: Particle[] = [];
   particleGeometry = new THREE.BufferGeometry();
-  particlePoints: THREE.Points;
+  particlePoints: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>;
   sparkStreaks: THREE.LineSegments;
   impactFlashes: THREE.Sprite[] = [];
+  private readonly strokes = [strikeArt(false), strikeArt(true)];
+  private readonly strikeDirection = new THREE.Vector3();
+  private readonly strikeView = new THREE.Quaternion();
   impactHeight = .5;
   finishBounds = new THREE.Box3();
   finishLift = new THREE.Vector3();
@@ -504,7 +508,11 @@ export class Arena {
     this.shake = 0;
     this.contactHits=[];
     this.spinContactPower=0;
-    this.impactFlashes.forEach(f => { f.userData.life = 0;f.userData.stretch=1;(f.material as THREE.SpriteMaterial).rotation=0; (f.material as THREE.SpriteMaterial).opacity = 0; });
+    this.impactFlashes.forEach(f => {
+      f.userData.life=0;f.userData.stretch=1;f.userData.beam=null;
+      f.material.map=this.particlePoints.material.map;
+      f.material.rotation=0;f.material.opacity=0;f.renderOrder=0;
+    });
     this.finished = null;
     this.exitTrail.visible = false;
   }
@@ -824,13 +832,13 @@ export class Arena {
         this.trailPositions[dashPlayer].push(e.x,height,e.z);
         this.trailTimes[dashPlayer].push(this.time);
       }
+      const driver=dashPlayer??0,target=1-driver;
+      const direction=driver===0?1:-1;
+      const nx=contact?contact.nx*direction:battle?battle.tops[target].x-battle.tops[driver].x:1;
+      const nz=contact?contact.nz*direction:battle?battle.tops[target].z-battle.tops[driver].z:0;
       if(!this.reduced){
-        const driver=dashPlayer??0,target=1-driver;
-        const dx=battle?battle.tops[target].x-battle.tops[driver].x:1;
-        const dz=battle?battle.tops[target].z-battle.tops[driver].z:0;
-        const direction=driver===0?1:-1;
         this.contactVfx.emit({time:this.time,x:e.x,z:e.z,height,strength:dashStrike?Math.max(10,e.strength):e.strength,
-          nx:contact?contact.nx*direction:dashStrike?dx:1,nz:contact?contact.nz*direction:dashStrike?dz:0,glance:contact?1-contact.headOn:0,
+          nx,nz,glance:contact?1-contact.headOn:0,
           color:colors[driver],otherColor:colors[target],dash:dashStrike});
       }
       if(contact){profile.gain*=contact.weight;profile.sparks=Math.max(2,Math.round(profile.sparks*contact.weight));profile.shake*=contact.headOn*contact.headOn;}
@@ -851,11 +859,20 @@ export class Arena {
           const flare=flares[beam];
           flare.position.set(e.x, height, e.z);
           const mat=flare.material as THREE.SpriteMaterial;
-          mat.color.set(heavy?colors[beam]:lead?.color??colors[0]).lerp(new THREE.Color("#ffffff"),heavy?(beam?.48:.84):.25);
-          mat.rotation=heavy?(beam?-.72:.55):0;
+          flare.userData.beam=heavy?beam:null;
+          if(heavy){
+            mat.color.set(0xffffff);
+            flare.userData.nx=nx;
+            flare.userData.nz=nz;
+            flare.userData.dash=dashStrike;
+            flare.userData.hold=this.highlightImpactActive&&e.time===battle?.time;
+          }else{
+            mat.color.set(lead?.color??colors[0]).lerp(new THREE.Color("#ffffff"),.25);
+            mat.rotation=0;
+          }
           flare.userData.life=flare.userData.totalLife=IMPACT_FLASH_TIME;
           flare.userData.size=heavy?.56+profile.gain*1.32:.7+profile.gain*1.65;
-          flare.userData.stretch=heavy?2.85:1;
+          flare.userData.stretch=heavy?(dashStrike?2.65:2.1):1;
         }
       }
       const count = Math.min(360 - this.particles.length, this.reduced ? 8 : innerWidth < 700 ? 24 : 48, profile.sparks);
@@ -890,6 +907,7 @@ export class Arena {
       const x=nx*4.13,z=nz*4.13;
       if(!this.reduced) {
         const flare=this.impactFlashes.find(f=>f.userData.life<=0)??this.impactFlashes[0];
+        flare.userData.beam=null;
         flare.userData.stretch=1;(flare.material as THREE.SpriteMaterial).rotation=0;
         (flare.material as THREE.SpriteMaterial).color.copy((this.traitRings[e.player].material as THREE.MeshBasicMaterial).color);
         flare.position.set(x,.51,z);flare.userData.life=flare.userData.totalLife=.16;flare.userData.size=1.1;
@@ -938,6 +956,7 @@ export class Arena {
       },contact.at);
       const flash=this.time-contact.at>=IMPACT_FLASH_TIME?this.impactFlashes.find(f=>f.userData.life<=0):undefined;
       if(flash){
+        flash.userData.beam=null;
         flash.position.copy(this.finishImpact);
         flash.userData.life=flash.userData.totalLife=.115;
         flash.userData.size=kind==='extreme'?1.65:1.18;
@@ -1431,11 +1450,34 @@ export class Arena {
       streak.setXYZ(i * 2, p.p.x, p.p.y, p.p.z);
       streak.setXYZ(i * 2 + 1, p.p.x - p.v.x * .085 * fade, p.p.y - p.v.y * .085 * fade, p.p.z - p.v.z * .085 * fade);
     }
+    this.strikeView.copy(this.camera.quaternion).invert();
     this.impactFlashes.forEach(flare => {
-      flare.userData.life = Math.max(0, flare.userData.life - dt);
-      const fade = flare.userData.life / (flare.userData.totalLife || 1);
-      (flare.material as THREE.SpriteMaterial).opacity = this.reduced ? 0 : fade * .7;
-      const size=flare.userData.size*(1+(1-fade)*.5)||0,stretch=flare.userData.stretch??1;flare.scale.set(size*stretch,size/stretch,1);
+      const data=flare.userData,mat=flare.material;
+      const stroke=data.beam!=null;
+      // A replay seek can span the whole approach in one draw. Only the
+      // selected contact starts at its peak when the freeze frame is reached.
+      data.life=stroke&&data.hold?data.totalLife*.72:Math.max(0,data.life-dt);
+      data.hold=false;
+      if(!data.life)data.beam=null;
+      const fade=data.life/(data.totalLife||1);
+      mat.map=stroke&&fade?this.strokes[data.beam]:this.particlePoints.material.map;
+      flare.renderOrder=stroke&&fade?2:0;
+      if(stroke&&fade){
+        const t=1-fade;
+        const axis=this.strikeDirection.set(data.nx,0,data.nz).applyQuaternion(this.strikeView);
+        const angle=Math.atan2(axis.y,axis.x);
+        const spread=data.dash?(data.beam?-1.08:.04):(data.beam?-.68:.48);
+        mat.rotation=angle+spread+(data.beam?-1:1)*.16*t;
+        const stretch=1-(1-t)**3;
+        const counterScale=data.dash && data.beam===1 ? .62 : 1;
+        const length=data.size*data.stretch*(.42+.62*stretch)*counterScale;
+        flare.scale.set(length,length*(.12+.11*fade),1);
+        mat.opacity=this.reduced?0:.98*(1-THREE.MathUtils.smoothstep(t,.4,1));
+      }else{
+        mat.opacity=this.reduced?0:fade*.7;
+        const size=data.size*(1+(1-fade)*.5)||0;
+        flare.scale.set(size*data.stretch,size/data.stretch,1);
+      }
     });
     if(battle?.result&&battle.result.winner!==null&&drama.landingAt>0&&!this.finishLanded&&finishElapsed>=drama.landingAt){
       this.finishLanded=true;
