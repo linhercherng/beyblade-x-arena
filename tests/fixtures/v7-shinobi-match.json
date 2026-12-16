@@ -1,0 +1,267 @@
+{
+  "id": "fixture-5864cda-v7-shinobi",
+  "date": "2026-12-16T10:55:22.000Z",
+  "mode": "local",
+  "difficulty": "normal",
+  "teams": [
+    [
+      "ux-05-shinobi-shadow",
+      "bx-01-dran-sword",
+      "bx-02-hells-scythe"
+    ],
+    [
+      "bx-19-rhino-horn",
+      "bx-16-viper-tail",
+      "bx-20-dran-dagger"
+    ]
+  ],
+  "scores": [
+    1,
+    4
+  ],
+  "slot": 0,
+  "rounds": [
+    {
+      "engineVersion": 7,
+      "supportVersion": 1,
+      "traitVersion": 1,
+      "index": 1,
+      "slot": 0,
+      "seed": 75920,
+      "beys": [
+        "ux-05-shinobi-shadow",
+        "bx-19-rhino-horn"
+      ],
+      "inputs": [
+        {
+          "lane": 1,
+          "power": 0.91,
+          "angle": 15,
+          "direction": 0
+        },
+        {
+          "lane": 1,
+          "power": 0.91,
+          "angle": 15,
+          "direction": 0
+        }
+      ],
+      "shouts": [
+        [
+          144,
+          720,
+          1296
+        ],
+        [
+          144,
+          720,
+          1296
+        ]
+      ],
+      "result": {
+        "winner": 1,
+        "finish": "spin",
+        "points": 1,
+        "time": 31.025
+      },
+      "reports": [
+        {
+          "id": "ux-05-shinobi-shadow",
+          "impulse": 34.01373391679428,
+          "maxImpulse": 6.968510788627942,
+          "dashes": 0,
+          "rpm": 0
+        },
+        {
+          "id": "bx-19-rhino-horn",
+          "impulse": 34.01373391679428,
+          "maxImpulse": 6.968510788627942,
+          "dashes": 0,
+          "rpm": 0.017632125614540393
+        }
+      ]
+    },
+    {
+      "engineVersion": 7,
+      "supportVersion": 1,
+      "traitVersion": 1,
+      "index": 2,
+      "slot": 1,
+      "seed": 83839,
+      "beys": [
+        "bx-01-dran-sword",
+        "bx-16-viper-tail"
+      ],
+      "inputs": [
+        {
+          "lane": 1,
+          "power": 0.91,
+          "angle": 15,
+          "direction": 0
+        },
+        {
+          "lane": 1,
+          "power": 0.91,
+          "angle": 15,
+          "direction": 0
+        }
+      ],
+      "shouts": [
+        [
+          144,
+          720,
+          1296
+        ],
+        [
+          144,
+          720,
+          1296
+        ]
+      ],
+      "result": {
+        "winner": 1,
+        "finish": "spin",
+        "points": 1,
+        "time": 30.974999999999998
+      },
+      "reports": [
+        {
+          "id": "bx-01-dran-sword",
+          "impulse": 45.33089356585741,
+          "maxImpulse": 15.453599684613277,
+          "dashes": 2,
+          "rpm": 0
+        },
+        {
+          "id": "bx-16-viper-tail",
+          "impulse": 31.53453465450951,
+          "maxImpulse": 10.750330215383151,
+          "dashes": 0,
+          "rpm": 0.13567068686634545
+        }
+      ]
+    },
+    {
+      "engineVersion": 7,
+      "supportVersion": 1,
+      "traitVersion": 1,
+      "index": 3,
+      "slot": 2,
+      "seed": 91758,
+      "beys": [
+        "bx-02-hells-scythe",
+        "bx-20-dran-dagger"
+      ],
+      "inputs": [
+        {
+          "lane": 1,
+          "power": 0.91,
+          "angle": 15,
+          "direction": 0
+        },
+        {
+          "lane": 1,
+          "power": 0.91,
+          "angle": 15,
+          "direction": 0
+        }
+      ],
+      "shouts": [
+        [
+          144,
+          720,
+          1296
+        ],
+        [
+          144,
+          720,
+          1296
+        ]
+      ],
+      "result": {
+        "winner": 0,
+        "finish": "spin",
+        "points": 1,
+        "time": 31.016666666666666
+      },
+      "reports": [
+        {
+          "id": "bx-02-hells-scythe",
+          "impulse": 0.19269273578262733,
+          "maxImpulse": 0.19269273578262733,
+          "dashes": 0,
+          "rpm": 0.05244673244681008
+        },
+        {
+          "id": "bx-20-dran-dagger",
+          "impulse": 0.18795270057086214,
+          "maxImpulse": 0.18795270057086214,
+          "dashes": 2,
+          "rpm": 0
+        }
+      ]
+    },
+    {
+      "engineVersion": 7,
+      "supportVersion": 1,
+      "traitVersion": 1,
+      "index": 4,
+      "slot": 0,
+      "seed": 99677,
+      "beys": [
+        "ux-05-shinobi-shadow",
+        "bx-19-rhino-horn"
+      ],
+      "inputs": [
+        {
+          "lane": 1,
+          "power": 0.91,
+          "angle": 15,
+          "direction": 0
+        },
+        {
+          "lane": 1,
+          "power": 0.91,
+          "angle": 15,
+          "direction": 0
+        }
+      ],
+      "shouts": [
+        [
+          144,
+          720,
+          1296
+        ],
+        [
+          144,
+          720,
+          1296
+        ]
+      ],
+      "result": {
+        "winner": 1,
+        "finish": "over",
+        "points": 2,
+        "time": 26.7
+      },
+      "reports": [
+        {
+          "id": "ux-05-shinobi-shadow",
+          "impulse": 23.85878702391546,
+          "maxImpulse": 6.794020155829186,
+          "dashes": 0,
+          "rpm": 0.24827099948503253
+        },
+        {
+          "id": "bx-19-rhino-horn",
+          "impulse": 23.85878702391546,
+          "maxImpulse": 6.794020155829186,
+          "dashes": 0,
+          "rpm": 0.2368352663442568
+        }
+      ]
+    }
+  ],
+  "winner": 1,
+  "seed": 68001
+}

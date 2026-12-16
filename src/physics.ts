@@ -3,9 +3,11 @@ import {createBattle as createV4,stepBattle as stepV4} from "./physics-v4.ts";
 import frozenStats from "./legacy-stats-v4.json" with {type:"json"};
 import frozenV5 from "./legacy-stats-v5.json" with {type:"json"};
 import frozenV6 from "./legacy-stats-v6.json" with {type:"json"};
+import frozenV7 from "./legacy-stats-v7.json" with {type:"json"};
 import {combatProfile,type CombatProfile} from "./combat-profiles.ts";
 import{supportState,SUPPORT_DURATION}from'./support.ts';
-export const ENGINE_VERSION = 7;
+export const ENGINE_VERSION = 8;
+export type EngineVersion = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
 export const COMBAT_STYLE: Record<BeyType, { label: string; description: string; force: number; brace: number; drain: number }> = {
   attack: { label: "外圈追擊", description: "高速繞行與齒軌追擊，以強衝量逼出盤外，但反作用力與耗轉較高。", force: 1.2, brace: 1.05, drain: 1.03 },
   defense: { label: "中心反擊", description: "穩守中心減少擊退，受擊後以反作用力回擊，爭取爆裂或越界。", force: .9, brace: .82, drain: 1 },
@@ -80,7 +82,7 @@ export interface BattleEvent {
   time: number;
 }
 export interface Battle {
-  version?: 1 | 2 | 3 | 4 | 5 | 6 | 7;
+  version?: EngineVersion;
   supportVersion?:1;
   tops: [Top, Top];
   time: number;
@@ -116,14 +118,14 @@ export function createBattle(
   b: Bey,
   inputs: readonly Launch[],
   seed: number,
-  version: 1 | 2 | 3 | 4 | 5 | 6 | 7 = ENGINE_VERSION,
+  version: EngineVersion = ENGINE_VERSION,
 ): Battle {
   if(version<=4){
     const original=(bey:Bey)=>({...bey,stats:(frozenStats as Record<string,Bey["stats"]>)[bey.id]??bey.stats});
     return createV4(original(a),original(b),inputs,seed,version as 1|2|3|4);
   }
-  if(version===5||version===6){
-    const stats=version===5?frozenV5:frozenV6;
+  if(version===5||version===6||version===7){
+    const stats=version===5?frozenV5:version===6?frozenV6:frozenV7;
     const original=(bey:Bey)=>({...bey,stats:(stats as Record<string,Bey["stats"]>)[bey.id]??bey.stats});
     a=original(a);b=original(b);
   }
@@ -203,7 +205,7 @@ export function finishFor(
 export function shout(s: Battle, player: 0 | 1) {
   const t = s.tops[player];
   if(s.result)return false;
-  const rhythm=s.version===7&&s.supportVersion===1?supportState(s.tick,s.shouts[player]):null;
+  const rhythm=(s.version??1)>=7&&s.supportVersion===1?supportState(s.tick,s.shouts[player]):null;
   if(rhythm?(!rhythm.ready||t.rpm<=.24):t.shouted)return false;
   t.shouted = true;
   t.boostUntil = s.time + (rhythm?SUPPORT_DURATION[rhythm.grade]:2);

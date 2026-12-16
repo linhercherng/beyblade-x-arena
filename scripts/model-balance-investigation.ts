@@ -4,12 +4,15 @@ import{resolve}from'node:path';
 import{fileURLToPath}from'node:url';
 import adjustments from'../src/model-balance.json'with{type:'json'};
 import legacy from'../src/legacy-stats-v5.json'with{type:'json'};
+import v7 from'../src/legacy-stats-v7.json'with{type:'json'};
 import{BEYS}from'../src/catalog.ts';
 import{ENGINE_VERSION}from'../src/physics.ts';
 import{MODEL_SEEDS,MODEL_PROFILES,runModelTrial,assertModelTrial,assertConfirmedAdjustment,equalTypeRate,type ModelTrial}from'./model-balance-suite.ts';
 
 export function runModelInvestigation(){
- const ids=Object.keys(adjustments),git=(...args:string[])=>execFileSync('git',args,{encoding:'utf8'}).trim();
+ // This experiment isolates the original v5 → v7 changes. Later targets have their own baseline.
+ const ids=(Object.keys(legacy) as (keyof typeof legacy)[]).filter(id=>legacy[id].sta!==v7[id].sta);
+ const git=(...args:string[])=>execFileSync('git',args,{encoding:'utf8'}).trim();
  const report={engineVersion:ENGINE_VERSION,baselineVersion:5,sourceCommit:git('rev-parse','HEAD'),sourceDirty:!!git('status','--porcelain'),
   status:'running',error:null as string|null,startedAt:new Date().toISOString(),finishedAt:null as string|null,repeats:4,profiles:MODEL_PROFILES,
   method:'歷史校準研究固定原91款，每款對所有其他90款；四發射情境、每情境四個種子，以同種子及同輸入互換玩家側，呼喊同時。校準與保留驗收使用不同種子。原始勝率按型號等量，另列四類各25%等權結果；平手仍計入分母。',

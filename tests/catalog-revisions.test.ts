@@ -2,6 +2,7 @@ import{test}from'node:test';
 import assert from'node:assert/strict';
 import{readFileSync,existsSync}from'node:fs';
 import{createHash}from'node:crypto';
+import v7 from'../src/legacy-stats-v7.json'with{type:'json'};
 import{BEYS,filterBeys}from'../src/catalog.ts';
 import{CATALOG_REVISIONS,CATALOG_CHECKED_AT,catalogRevision}from'../src/catalog-revisions.ts';
 
@@ -37,8 +38,12 @@ test('V2與2.0選隊搜尋只回傳獨立新版，不把舊版冒充V2',()=>{
  }
 });
 
-test('獨立新增V2仍不改f2641c0的91款順序、能力、旋向及零件',()=>{
+test('v7 與 f2641c0 的 91 款原始數值一致，v8 僅改忍者闇影耐力',()=>{
  const frozen=JSON.parse(readFileSync(new URL('./fixtures/catalog-v0441.json',import.meta.url),'utf8'));
  assert.equal(frozen.source,'f2641c06ebb69ec556d9e4b9c146dfa7cd92e1a6');
- assert.deepEqual(BEYS.slice(0,91).map(({id,stats,spin,ratchet,bit,height,type})=>({id,stats,spin,ratchet,bit,height,type})),frozen.beys);
+ const original=BEYS.slice(0,91).map(({id,stats,spin,ratchet,bit,height,type})=>({id,stats,spin,ratchet,bit,height,type}));
+ assert.deepEqual(original.map(b=>({...b,stats:v7[b.id as keyof typeof v7]})),frozen.beys);
+ const expected=structuredClone(frozen.beys);
+ expected.find((b:{id:string})=>b.id==='ux-05-shinobi-shadow').stats.sta=80;
+ assert.deepEqual(original,expected);
 });

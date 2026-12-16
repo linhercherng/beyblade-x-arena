@@ -43,7 +43,7 @@ for(const local of[false,true])test(`${local?'手機雙人':'桌機單人'}V2可
  const download=page.waitForEvent('download');await action('export').click();
  const backup=await download,path=`artifacts/v2-${local?'local':'cpu'}-backup.json`;await backup.saveAs(path);
  const data=JSON.parse(readFileSync(path,'utf8')),match=data.recent[0];
- expect(match.teams[0]).toEqual(ids);expect(match.rounds.every((r:any)=>r.engineVersion===7&&r.traitVersion===1)).toBe(true);
+ expect(match.teams[0]).toEqual(ids);expect(match.rounds.every((r:any)=>r.engineVersion===8&&r.traitVersion===1)).toBe(true);
  expect(match.rounds[0].beys[0]).toBe(ids[0]);
  await page.locator('#backup-file').setInputFiles(path);await page.getByRole('button',{name:'確認覆蓋匯入',exact:true}).click();
  await expect(page.locator('#toast')).toContainText('已匯入');

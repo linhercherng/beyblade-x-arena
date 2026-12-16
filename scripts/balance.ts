@@ -5,6 +5,7 @@ import { ENGINE_VERSION, TUNING, PACING, COMBAT_STYLE } from "../src/physics.ts"
 import{BalanceObservation,observationMarkdown}from'./balance-observation.ts';
 import{runModelInvestigation}from'./model-balance-investigation.ts';
 import{runMummyInvestigation,assertBoundaryRelease}from'./mummy-boundary.ts';
+import{runShinobiBalance}from'./shinobi-balance.ts';
 import{runV2Balance}from'./v2-balance.ts';
 import{runSupportBalance}from'./support-balance.ts';
 const calibration = runSuite(256, 1);
@@ -56,3 +57,4 @@ runSupportBalance();
 runV2Balance();
 runModelInvestigation();
 assertBoundaryRelease(runMummyInvestigation());
+runShinobiBalance();

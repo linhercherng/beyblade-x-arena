@@ -13,11 +13,12 @@ test('新版校準使用新引擎，v5重播恢復改值前的91款能力',()=>{
  const altered={...original,stats:{atk:1,def:1,sta:1,dash:1,burst:1,weight:1}};
  const s=createBattle(altered,getBey(e.beys[1]),e.inputs as Launch[],e.seed,5);
  assert.deepEqual(s.tops[0].bey.stats,legacy[original.id as keyof typeof legacy]);
- assert.equal(ENGINE_VERSION,7);
+ assert.equal(ENGINE_VERSION,8);
 });
 
 test('12款v5原始能力、48組中途運動與最終結果逐值一致',()=>{
- assert.equal(frozen.cases.length,Object.keys(adjustments).length*4);
+ assert.equal(frozen.cases.length,48);
+ assert.equal(new Set(frozen.cases.map(c=>c.beys[0])).size,12);
  for(const e of frozen.cases){
   const s=createBattle(getBey(e.beys[0]),getBey(e.beys[1]),e.inputs as Launch[],e.seed,5);
   while(!s.result&&s.time<40){
@@ -31,8 +32,8 @@ test('12款v5原始能力、48組中途運動與最終結果逐值一致',()=>{
  }
 });
 
-test('只有12款的耐力校準，其他能力、未標記型號與原廠零件不變',()=>{
- assert.equal(Object.keys(adjustments).length,12);
+test('只有13款的耐力校準，其他能力、未標記型號與原廠零件不變',()=>{
+ assert.equal(Object.keys(adjustments).length,13);
  for(const[id,delta]of Object.entries(adjustments)){assert.ok(BEYS.some(b=>b.id===id));assert.ok(Number.isInteger(delta)&&delta!==0);}
  for(const b of BEYS.filter(b=>Object.hasOwn(legacy,b.id))){
   const old=legacy[b.id as keyof typeof legacy];

@@ -58,7 +58,7 @@ export function boundaryInputs(profile:number,repeat:number,seed:number){
  }
  return{inputs,shoutTicks};
 }
-const trialSeed=(first:number,index:number,repeat:number,profile:number)=>(first+index*7919+repeat*15485863+profile*32452843)>>>0;
+export const trialSeed=(first:number,index:number,repeat:number,profile:number)=>(first+index*7919+repeat*15485863+profile*32452843)>>>0;
 type PairRecord={seed:number;opponent:string;repeat:number;profile:number;inputs:Launch[];shoutTicks:[number,number];results:{pool:string;side:number;result:Result}[]};
 export function runBoundaryBatch(firstSeed:number,repeats=8,pool:readonly Bey[]=BEYS,record?:(r:PairRecord)=>void){
  assert.ok(Number.isInteger(firstSeed)&&firstSeed>=0&&firstSeed<=0xffffffff,'種子必須為uint32');

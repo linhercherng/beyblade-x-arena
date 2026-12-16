@@ -188,9 +188,10 @@ export function validateMatch(v: unknown): Match {
         r.engineVersion !== 4 &&
         r.engineVersion !== 5 &&
         r.engineVersion !== 6 &&
-        r.engineVersion !== 7) ||
-      ((r.engineVersion === 5 || r.engineVersion === 6 || r.engineVersion === 7) && r.traitVersion !== 1) ||
-      (r.supportVersion!==undefined&&(r.supportVersion!==1||r.engineVersion!==7)) ||
+        r.engineVersion !== 7 &&
+        r.engineVersion !== 8) ||
+      ((r.engineVersion ?? 1) >= 5 && r.traitVersion !== 1) ||
+      (r.supportVersion !== undefined && (r.supportVersion !== 1 || (r.engineVersion ?? 1) < 7)) ||
       r.index !== index + 1 ||
       r.slot !== slot ||
       !integer(r.seed, 0xffffffff) ||

@@ -51,6 +51,7 @@ jobs:
             artifacts/balance-observation.json
             artifacts/balance-observation.md
             artifacts/v2-balance.json
+            artifacts/shinobi-balance.json
             artifacts/model-balance-investigation.json
             artifacts/model-balance-investigation.md
             artifacts/mummy-boundary.json
